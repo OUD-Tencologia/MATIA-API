@@ -138,7 +138,7 @@ await fastify.register(cors, {
     'http://localhost:4200',
     'http://localhost:3000',
     'http://localhost:5173',
-    'http://192.168.17.22',
+    'http://192.168.17.16',
     'https://matia-legal-ai.vercel.app',
     'https://www.matia.com.br',
     // Endereço público do front (ex.: https://192.168.17.16), definido no .env
@@ -163,7 +163,7 @@ await fastify.register(swagger, {
     },
     servers: [
       {
-        url: isProduction ? 'http://192.168.17.22/api' : 'http://localhost:3002',
+        url: isProduction ? `${(process.env.FRONTEND_URL || 'http://192.168.17.16').replace(/\/$/, '')}/api` : 'http://localhost:3002',
         description: isProduction ? 'Servidor de Produção (VPS)' : 'Ambiente Local',
       }
     ],
@@ -219,8 +219,8 @@ const start = async () => {
     // Host 0.0.0.0 é fundamental para o Docker
     await fastify.listen({ port: 3002, host: '0.0.0.0' })
 
-    fastify.log.info(`Servidor rodando em: http://192.168.17.22`)
-    fastify.log.info(`Documentação: http://192.168.17.22/docs`)
+    fastify.log.info(`Servidor rodando em: ${process.env.FRONTEND_URL || 'http://localhost:3002'}`)
+    fastify.log.info(`Documentação: ${process.env.FRONTEND_URL || 'http://localhost:3002'}/docs`)
   } catch (err) {
     fastify.log.error(err)
     process.exit(1)

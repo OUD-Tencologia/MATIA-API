@@ -9,6 +9,7 @@ import { PdfService } from '../services/PdfService.js';
 import { UserNotFoundError, InternalServerError } from '../errors/errors.js';
 import { AskQuestionDTO, ChatResponseDTO } from "../dtos/ChatDTO.js";
 import * as http from "node:http";
+import { ragBaseUrl } from '../config/rag.js';
 import * as https from "node:https";
 
 /** Quantas mensagens anteriores vão como contexto para a IA (CHAT_HISTORY_MESSAGES no .env). */
@@ -75,7 +76,7 @@ export class ChatService {
             );
 
             // 6. Chamar o RAG
-            const pythonResponse = await axios.post('http://host.docker.internal:4001/ask', {
+            const pythonResponse = await axios.post(`${ragBaseUrl()}/ask`, {
                 question: dto.question,
                 user_id: userId,
                 company_id: companyId || "matia-super-admin",
