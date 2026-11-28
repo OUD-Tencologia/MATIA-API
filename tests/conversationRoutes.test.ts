@@ -35,13 +35,16 @@ describe('DocumentAnalysisRoutes', () => {
       }
     )
 
+    app.decorate('requireSuperAdmin', async (request: FastifyRequest, reply: FastifyReply) => {
+      if ((request.user as any)?.role !== 'SUPER-ADMIN') return reply.code(403).send({ message: 'Forbidden' })
+    })
+
     await app.register(conversationsRoutes, {
       prefix: '/conversation',
     })
 
     await app.ready()
 
-    testToken = app.jwt.sign({ id: 'some-id' })
 
     const profileReq = {
       body: {
@@ -57,6 +60,8 @@ describe('DocumentAnalysisRoutes', () => {
     const profileBody = await createProfile(profileReq)
 
     profileID = profileBody.data.id
+    // O token precisa ser do dono das conversas criadas no teste
+    testToken = app.jwt.sign({ id: profileID, role: 'USER' })
   })
 
   afterAll(async () => {

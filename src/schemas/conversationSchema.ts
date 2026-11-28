@@ -50,6 +50,8 @@ export const listConversationsSchema: FastifySchema = {
     properties: {
       page: { type: 'integer', minimum: 1, default: 1 },
       limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+      q: { type: 'string', maxLength: 200 },
+      favoritas: { type: 'boolean' },
     } as const,
     additionalProperties: false,
   },

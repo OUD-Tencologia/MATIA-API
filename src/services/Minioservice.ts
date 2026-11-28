@@ -67,7 +67,7 @@ export class MinioService {
         fileName: string,
         userId: string,
         companyId?: string | null
-    ): Promise<string> {
+    ): Promise<{ objectName: string; url: string }> {
         const pasta = companyId ? companyId : 'super-admin'
         const objectName = `pdfs/${pasta}/${userId}/${randomUUID()}-${fileName}`
 
@@ -77,14 +77,26 @@ export class MinioService {
 
         console.log(`[MinioService] PDF salvo: ${objectName}`)
 
-        // Utiliza o método de URL temporária correta
-        return await this.gerarUrlTemporaria(objectName, 3600)
+        // A URL assinada expira; o objectName fica salvo na mensagem para gerar outra depois
+        return { objectName, url: await this.gerarUrlTemporaria(objectName, 3600) }
     }
 
     static async gerarUrlTemporaria(objectName: string, expiracaoSegundos: number = 3600): Promise<string> {
         // MÁGICA AQUI: Usando o publicMinioClient, o SDK gera a assinatura matemática perfeita
         // baseada no IP da VPS, fazendo com que o MinIO aceite o download sem dar erro de Signature Mismatch!
         return await publicMinioClient.presignedGetObject(BUCKET, objectName, expiracaoSegundos)
+    }
+
+    /** Grava um objeto com nome definido pelo chamador (ex.: avatars/<user>/<uuid>.jpg). */
+    static async uploadObjeto(objectName: string, buffer: Buffer, mimeType: string): Promise<void> {
+        await minioClient.putObject(BUCKET, objectName, buffer, buffer.length, { 'Content-Type': mimeType })
+    }
+
+    /** Lê um objeto pela rede interna (para servir pela própria API). */
+    static async lerObjeto(objectName: string) {
+        const stat = await minioClient.statObject(BUCKET, objectName)
+        const stream = await minioClient.getObject(BUCKET, objectName)
+        return { stream, contentType: stat.metaData?.['content-type'] as string | undefined, size: stat.size }
     }
 
     static async deletar(objectName: string): Promise<void> {

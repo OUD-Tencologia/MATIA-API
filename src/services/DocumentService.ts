@@ -210,10 +210,9 @@ export class DocumentService {
 
             const data = ragResponse.data
 
-            await ChatRepository.salvarMensagemIA(dto.conversation_id, data.answer, config.ia_model)
-
             // Gerar PDF se solicitado
             let pdfUrl: string | null = null
+            let pdfObject: string | null = null
 
             if (isPdf) {
                 try {
@@ -221,18 +220,20 @@ export class DocumentService {
                     const pdfBuffer = await PdfService.generateFromText(data.answer, { title: titulo })
                     const fileName = `${titulo.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}.pdf`
 
-                    pdfUrl = await MinioService.uploadPdfBuffer(
-                        pdfBuffer,
-                        fileName,
-                        userId,
-                        companyId
-                    )
+                    const pdf = await MinioService.uploadPdfBuffer(pdfBuffer, fileName, userId, companyId)
+                    pdfUrl = pdf.url
+                    pdfObject = pdf.objectName
 
                     console.log(`[DocumentService] PDF gerado: ${fileName}`)
                 } catch (pdfError: any) {
                     console.error(`[DocumentService] Erro ao gerar PDF:`, pdfError.message)
                 }
             }
+
+            await ChatRepository.salvarMensagemIA(dto.conversation_id, data.answer, config.ia_model, {
+                sources: data.sources || [],
+                pdf_object: pdfObject,
+            })
 
             try {
                 await UserRepository.updateStats(

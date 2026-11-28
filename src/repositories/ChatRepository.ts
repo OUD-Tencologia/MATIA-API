@@ -64,13 +64,15 @@ export class ChatRepository {
     static async salvarMensagemIA(
         conversationId: string,
         content: string,
-        iaModel: string
+        iaModel: string,
+        extra: { sources?: unknown[]; pdf_object?: string | null; interaction_id?: string } = {}
     ) {
+        // Guardamos qual IA gerou a resposta, as fontes e o PDF (para reabrir a conversa completa)
         return await Messages.create({
             conversations_id: conversationId,
             role: 'assistant',
             content: content,
-            metadata: { model: iaModel } // Guardamos qual IA gerou essa resposta!
+            metadata: { model: iaModel, ...extra }
         });
     }
 }

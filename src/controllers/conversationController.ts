@@ -15,12 +15,26 @@ import cacheService from '../utils/cache.js'
 interface CreateBody extends Omit<ConversationAttributes, 'id' | 'created_at' | 'updated_at'> {}
 interface UpdateBody extends Partial<CreateBody> {}
 interface Params { id: string }
-interface ListQuery { page?: number; limit?: number }
+interface ListQuery { page?: number; limit?: number; q?: string; favoritas?: boolean }
 
 interface JwtUser {
   id: string
   role: string
   empresa_id: string | null
+}
+
+/** Campos que o dono pode alterar na própria conversa. */
+const CAMPOS_EDITAVEIS = ['title', 'is_favorite'] as const
+
+/**
+ * Garante que a conversa pertence ao usuário logado (SUPER-ADMIN pode tudo).
+ * Conversa de outro usuário responde 404, para não revelar que o ID existe.
+ */
+async function buscarConversaDoUsuario(id: string, user: JwtUser | undefined) {
+  if (!user?.id) throw new DocumentNotFoundError()
+  const conversa = await ConversationService.findById(id)
+  if (conversa.user_id !== user.id && user.role !== 'SUPER-ADMIN') throw new DocumentNotFoundError()
+  return conversa
 }
 
 // ─────────────────────────────────────────────
@@ -30,6 +44,10 @@ export const createConversation = async (request: FastifyRequest) => {
   try {
     const payload = request.body as CreateBody
     if (!payload || Object.keys(payload).length === 0) throw new MissingFieldError()
+
+    // Só o SUPER-ADMIN cria conversa em nome de outro usuário
+    const user = request.user as JwtUser | undefined
+    if (user?.id && user.role !== 'SUPER-ADMIN') payload.user_id = user.id
 
     const data = await ConversationService.create(payload)
     await cacheService.invalidatePrefix('conversations:')
@@ -43,17 +61,9 @@ export const createConversation = async (request: FastifyRequest) => {
 }
 
 export const getConversationById = async (request: FastifyRequest) => {
-  try {
-    const { id } = request.params as Params
-    const data = await cacheService.getOrSet(
-        `conversations:${id}`,
-        async () => await ConversationService.findById(id),
-        300
-    )
-    return successResponse(data, 'Conversa encontrada com sucesso')
-  } catch (err: any) {
-    throw new DocumentNotFoundError()
-  }
+  const { id } = request.params as Params
+  const data = await buscarConversaDoUsuario(id, request.user as JwtUser)
+  return successResponse(data, 'Conversa encontrada com sucesso')
 }
 
 export const getConversation = async () => {
@@ -73,13 +83,21 @@ export const getConversation = async () => {
 }
 
 export const updateConversation = async (request: FastifyRequest) => {
-  try {
-    const { id } = request.params as Params
-    const data = await ConversationService.update(id, request.body as UpdateBody)
+  const { id } = request.params as Params
+  const user = request.user as JwtUser
+  await buscarConversaDoUsuario(id, user)
 
+  const body = (request.body ?? {}) as UpdateBody
+  // Usuário comum só renomeia/favorita; não pode trocar dono nem empresa
+  const payload =
+    user.role === 'SUPER-ADMIN'
+      ? body
+      : Object.fromEntries(Object.entries(body).filter(([k]) => (CAMPOS_EDITAVEIS as readonly string[]).includes(k)))
+
+  try {
+    const data = await ConversationService.update(id, payload)
     await cacheService.del(`conversations:${id}`)
     await cacheService.del('conversations:all')
-
     return successResponse(data, 'Conversa atualizada com sucesso')
   } catch (err: any) {
     if (err?.name === 'SequelizeValidationError') {
@@ -90,13 +108,12 @@ export const updateConversation = async (request: FastifyRequest) => {
 }
 
 export const deleteConversation = async (request: FastifyRequest) => {
+  const { id } = request.params as Params
+  await buscarConversaDoUsuario(id, request.user as JwtUser)
   try {
-    const { id } = request.params as Params
     await ConversationService.delete(id)
-
     await cacheService.del(`conversations:${id}`)
     await cacheService.del('conversations:all')
-
     return successResponse('Conversa deletada com sucesso')
   } catch (err: any) {
     throw new InternalServerError('Erro ao deletar a conversa')
@@ -118,7 +135,8 @@ export const listMyConversations = async (
     const page = request.query.page || 1
     const limit = request.query.limit || 20
 
-    const result = await ConversationService.listMyConversations(user.id, page, limit)
+    const { q, favoritas } = request.query
+    const result = await ConversationService.listMyConversations(user.id, page, limit, { q, favoritas })
     return successResponse(result, 'Conversas listadas com sucesso')
   } catch (err: any) {
     throw new DataBaseError()

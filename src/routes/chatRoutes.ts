@@ -7,7 +7,7 @@ import {
   conversationListSchema,
   deleteConversationSchema,
 } from '../schemas/chatSchema.js'
-import {AudioController} from "../controllers/Audiocontroller.js";
+import { TranscriptionController } from "../controllers/TranscriptionController.js";
 
 const chatRoutes = async (fastify: FastifyInstance) => {
   // POST /chat/message - Envia mensagem em conversa existente
@@ -89,45 +89,21 @@ const chatRoutes = async (fastify: FastifyInstance) => {
   )
 
     fastify.post(
-        '/chat/audio',
+        '/chat/transcribe',
         {
             schema: {
                 tags: ['Chat'],
-                summary: 'Transcreve mensagem de áudio',
+                summary: 'Transcreve uma pergunta falada',
                 description:
-                    'Recebe um arquivo de áudio via upload (multipart/form-data) e o ID da conversa. ' +
-                    'O sistema processa o áudio, transcreve utilizando a IA e salva o texto ' +
-                    'no histórico da conversa.',
-                consumes: ['multipart/form-data'], // Essencial para o Swagger entender que é upload de arquivo
-                // body: audioSchema.body, // (Opcional)
-                response: {
-                    200: {
-                        description: 'Áudio transcrito com sucesso',
-                        type: 'object',
-                        properties: {
-                            text: { type: 'string', description: 'Texto falado no áudio' }
-                        }
-                    },
-                    400: {
-                        description: 'Erro de validação (ex: arquivo ausente ou ID da conversa faltando)',
-                        type: 'object',
-                        properties: {
-                            error: { type: 'string' }
-                        }
-                    },
-                    500: {
-                        description: 'Erro interno no processamento da IA ou Banco de Dados',
-                        type: 'object',
-                        properties: {
-                            error: { type: 'string' }
-                        }
-                    }
-                },
+                    'Recebe um áudio (multipart/form-data, campo `file`, até 10 MB) e devolve o texto. ' +
+                    'Não salva nada: o texto volta para o campo do chat e segue o fluxo normal ao ser enviado.',
+                consumes: ['multipart/form-data'],
                 security: [{ bearerAuth: [] }],
             },
             preHandler: [fastify.authenticate],
+            config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
         },
-        AudioController.transcrever
+        TranscriptionController.transcrever
     )
 
   // DELETE /chat/conversation/:id - Deleta conversa e mensagens

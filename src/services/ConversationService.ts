@@ -1,4 +1,5 @@
 import { ConversationRepository } from '../repositories/ConversationRepository.js'
+import { MinioService } from './Minioservice.js'
 import { DocumentNotFoundError, InternalServerError } from '../errors/errors.js'
 
 export class ConversationService {
@@ -38,9 +39,14 @@ export class ConversationService {
     // ─────────────────────────────────────────────
     // Listar conversas do usuário autenticado
     // ─────────────────────────────────────────────
-    static async listMyConversations(userId: string, page: number = 1, limit: number = 20) {
+    static async listMyConversations(
+        userId: string,
+        page: number = 1,
+        limit: number = 20,
+        filtros: { q?: string; favoritas?: boolean } = {}
+    ) {
         try {
-            return await ConversationRepository.findAllByUser(userId, page, limit)
+            return await ConversationRepository.findAllByUser(userId, page, limit, filtros)
         } catch (error: any) {
             console.error('[ConversationService] Erro ao listar conversas:', error.message)
             throw new InternalServerError('Não foi possível listar as conversas.')
@@ -62,7 +68,20 @@ export class ConversationService {
 
             if (!result) throw new DocumentNotFoundError()
 
-            return result
+            // URLs de PDF expiram: gera uma nova a partir do objeto salvo na mensagem
+            const messages = await Promise.all(
+                result.messages.map(async (m: any) => {
+                    const pdfObject = m.metadata?.pdf_object
+                    if (!pdfObject) return m
+                    try {
+                        return { ...m, pdf_url: await MinioService.gerarUrlTemporaria(pdfObject, 3600) }
+                    } catch {
+                        return m
+                    }
+                })
+            )
+
+            return { ...result, messages }
         } catch (error: any) {
             if (error instanceof DocumentNotFoundError) throw error
             console.error('[ConversationService] Erro ao buscar mensagens:', error.message)

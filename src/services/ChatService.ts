@@ -3,6 +3,7 @@ import { UserRepository } from '../repositories/UserRepository.js';
 import { CompanyRepository } from '../repositories/CompanyRepository.js';
 import { LlmConfigRepository } from '../repositories/LlmConfigRepository.js';
 import { ChatRepository } from '../repositories/ChatRepository.js';
+import { ConversationRepository } from '../repositories/ConversationRepository.js';
 import { MinioService } from '../services/Minioservice.js';
 import { PdfService } from '../services/PdfService.js';
 import { UserNotFoundError, InternalServerError } from '../errors/errors.js';
@@ -10,7 +11,28 @@ import { AskQuestionDTO, ChatResponseDTO } from "../dtos/ChatDTO.js";
 import * as http from "node:http";
 import * as https from "node:https";
 
+/** Quantas mensagens anteriores vão como contexto para a IA (CHAT_HISTORY_MESSAGES no .env). */
+const HISTORICO_MENSAGENS = Number(process.env['CHAT_HISTORY_MESSAGES'] || 10);
+/** Limite de caracteres por mensagem do histórico (evita estourar o contexto com respostas longas). */
+const HISTORICO_MAX_CHARS = 2000;
+
 export class ChatService {
+
+    /**
+     * Últimas mensagens da conversa no formato [{ role, content }], em ordem cronológica.
+     * Busca ANTES de salvar a pergunta atual, para ela não aparecer duplicada.
+     */
+    static async montarHistorico(conversationId: string | null | undefined, userId: string) {
+        if (!conversationId || HISTORICO_MENSAGENS <= 0) return [];
+        // Só usa o histórico se a conversa for do próprio usuário
+        const conversa = await ConversationRepository.findById(conversationId);
+        if (!conversa || conversa.get('user_id') !== userId) return [];
+        const mensagens = await ConversationRepository.findRecentMessages(conversationId, HISTORICO_MENSAGENS);
+        return mensagens.map((m: any) => ({
+            role: m.role as 'user' | 'assistant',
+            content: String(m.content).slice(0, HISTORICO_MAX_CHARS),
+        }));
+    }
 
     static async askMatia(dto: AskQuestionDTO, userId: string): Promise<ChatResponseDTO> {
         try {
@@ -40,7 +62,8 @@ export class ChatService {
             // 4. Verificar se é pedido de PDF
             const isPdf = PdfService.isPdfRequest(dto.question);
 
-            // 5. Salvar a pergunta no banco
+            // 5. Histórico da conversa (contexto) e depois salvar a pergunta no banco
+            const chatHistory = await this.montarHistorico((dto as any).conversation_id, userId);
             const { conversationId } = await ChatRepository.salvarMensagemTexto(
                 userId,
                 companyId,
@@ -58,7 +81,7 @@ export class ChatService {
                 client_api_key: config.api_key,
                 temperature: config.temperatura,
                 max_tokens: config.max_tokens,
-                chat_history: [],
+                chat_history: chatHistory,
                 include_sources: true,
                 response_style: dto.response_style || "equilibrada",
                 jurisdicao: "federal"
@@ -74,15 +97,9 @@ export class ChatService {
 
             const data = pythonResponse.data;
 
-            // 7. Salvar resposta da IA no banco
-            await ChatRepository.salvarMensagemIA(
-                conversationId,
-                data.answer,
-                config.ia_model
-            );
-
-            // 8. Gerar PDF se solicitado
+            // 7. Gerar PDF se solicitado
             let pdfUrl: string | null = null;
+            let pdfObject: string | null = null;
 
             if (isPdf) {
                 try {
@@ -90,18 +107,22 @@ export class ChatService {
                     const pdfBuffer = await PdfService.generateFromText(data.answer, { title: titulo });
                     const fileName = `${titulo.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}.pdf`;
 
-                    pdfUrl = await MinioService.uploadPdfBuffer(
-                        pdfBuffer,
-                        fileName,
-                        userId,
-                        companyId
-                    );
+                    const pdf = await MinioService.uploadPdfBuffer(pdfBuffer, fileName, userId, companyId);
+                    pdfUrl = pdf.url;
+                    pdfObject = pdf.objectName;
 
                     console.log(`[ChatService] PDF gerado: ${fileName}`);
                 } catch (pdfError: any) {
                     console.error(`[ChatService] Erro ao gerar PDF:`, pdfError.message);
                 }
             }
+
+            // 8. Salvar resposta da IA (com fontes e PDF, para reabrir a conversa completa)
+            await ChatRepository.salvarMensagemIA(conversationId, data.answer, config.ia_model, {
+                sources: data.sources || [],
+                pdf_object: pdfObject,
+                interaction_id: data.metadata?.interaction_id?.toString(),
+            });
 
             // 9. Atualizar estatísticas
             try {

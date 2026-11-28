@@ -8,6 +8,7 @@ import {
     updateProfileSchema,
 } from '../schemas/profileSchema.js'
 import {AuthController} from "../controllers/AuthController.js";
+import { AvatarController } from '../controllers/AvatarController.js'
 
 const profileRoutes = async (fastify: FastifyInstance) => {
     // 1. PRIMEIRO: A rota estática /me (O "Eu" profissional)
@@ -35,6 +36,37 @@ const profileRoutes = async (fastify: FastifyInstance) => {
             preHandler: [fastify.authenticate],
         },
         ProfileController.atualizarSelf // O novo método que criamos no Controller
+    )
+
+    // Foto de perfil do usuário logado
+    fastify.post(
+        '/me/avatar',
+        {
+            schema: {
+                tags: ['Profile'],
+                summary: 'Envia a foto de perfil (multipart, campo `file`: JPG, PNG ou WebP até 2 MB)',
+                consumes: ['multipart/form-data'],
+            },
+            preHandler: [fastify.authenticate],
+            config: { rateLimit: { max: 20, timeWindow: '1 hour' } },
+        },
+        AvatarController.enviar
+    )
+
+    fastify.delete(
+        '/me/avatar',
+        {
+            schema: { tags: ['Profile'], summary: 'Remove a foto de perfil' },
+            preHandler: [fastify.authenticate],
+        },
+        AvatarController.remover
+    )
+
+    // Imagem pública da foto (o <img> não envia token)
+    fastify.get(
+        '/avatar/:userId/:arquivo',
+        { schema: { tags: ['Profile'], summary: 'Serve a foto de perfil' } },
+        AvatarController.servir
     )
 
     // 2. DEPOIS: A rota dinâmica /:id

@@ -47,7 +47,7 @@ const conversationsRoutes = async (fastify: FastifyInstance) => {
                 tags: ['Conversations'],
                 summary: 'Lista todas as conversas',
             },
-            preHandler: [fastify.authenticate],
+            preHandler: [fastify.authenticate, fastify.requireSuperAdmin],
         },
         conversationsController.getConversation
     )

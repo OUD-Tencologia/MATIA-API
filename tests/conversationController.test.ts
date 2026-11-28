@@ -82,6 +82,7 @@ describe('ConversationController', () => {
         params: {
           id: createConversationID,
         },
+        user: { id: profileID, role: 'USER' },
       } as FastifyRequest
 
       const result = await getConversationById(req)
@@ -116,6 +117,7 @@ describe('ConversationController', () => {
         body: {
           title: 'testando-update',
         },
+        user: { id: profileID, role: 'USER' },
       } as FastifyRequest
 
       const result = await updateConversation(req)
@@ -131,6 +133,7 @@ describe('ConversationController', () => {
           title: 'testando-multiplos',
           is_favorite: false,
         },
+        user: { id: profileID, role: 'USER' },
       } as FastifyRequest
 
       const result = await updateConversation(req)
@@ -159,12 +162,47 @@ describe('ConversationController', () => {
     })
   })
 
+  describe('acesso de outro usuário', () => {
+    const outro = { id: '11111111-1111-1111-1111-111111111111', role: 'USER' }
+
+    it('não deixa outro usuário ler, editar ou excluir a conversa (404)', async () => {
+      const params = { id: createConversationID }
+      await expect(getConversationById({ params, user: outro } as unknown as FastifyRequest)).rejects.toThrow(
+        'Documento não encontrado'
+      )
+      await expect(
+        updateConversation({ params, user: outro, body: { title: 'invasao' } } as unknown as FastifyRequest)
+      ).rejects.toThrow('Documento não encontrado')
+      await expect(deleteConversation({ params, user: outro } as unknown as FastifyRequest)).rejects.toThrow(
+        'Documento não encontrado'
+      )
+    })
+
+    it('SUPER-ADMIN acessa a conversa de qualquer usuário', async () => {
+      const req = { params: { id: createConversationID }, user: { ...outro, role: 'SUPER-ADMIN' } }
+      const result = await getConversationById(req as unknown as FastifyRequest)
+      expect(result.data?.id).toBe(createConversationID)
+    })
+
+    it('o dono não consegue transferir a conversa para outro usuário', async () => {
+      const req = {
+        params: { id: createConversationID },
+        user: { id: profileID, role: 'USER' },
+        body: { user_id: outro.id, title: 'renomeada' },
+      }
+      const result = await updateConversation(req as unknown as FastifyRequest)
+      expect(result.data?.user_id).toBe(profileID)
+      expect(result.data?.title).toBe('renomeada')
+    })
+  })
+
   describe('deleteConversation', () => {
     it('deve deletar o conversation com sucesso', async () => {
       const req = {
         params: {
           id: createConversationID,
         },
+        user: { id: profileID, role: 'USER' },
       } as FastifyRequest
 
       const result = await deleteConversation(req)
@@ -175,6 +213,7 @@ describe('ConversationController', () => {
     it('deve confirmar que o conversation foi deletado', async () => {
       const req = {
         params: { id: createConversationID },
+        user: { id: profileID, role: 'USER' },
       } as FastifyRequest
 
       await expect(getConversationById(req)).rejects.toThrow()

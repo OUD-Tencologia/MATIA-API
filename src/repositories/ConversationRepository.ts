@@ -32,11 +32,23 @@ export class ConversationRepository {
     // NOVO: Listar conversas do usuário autenticado
     // com paginação, ordenadas pela mais recente
     // ─────────────────────────────────────────────
-    static async findAllByUser(userId: string, page: number = 1, limit: number = 20) {
+    static async findAllByUser(
+        userId: string,
+        page: number = 1,
+        limit: number = 20,
+        filtros: { q?: string; favoritas?: boolean } = {}
+    ) {
         const offset = (page - 1) * limit
+        const where: any = { user_id: userId }
+        if (filtros.q?.trim()) {
+            // iLike só existe no Postgres; no SQLite (testes) o LIKE já ignora maiúsculas
+            const like = Conversation.sequelize!.getDialect() === 'postgres' ? Op.iLike : Op.like
+            where.title = { [like]: `%${filtros.q.trim()}%` }
+        }
+        if (filtros.favoritas) where.is_favorite = true
 
         const { count, rows } = await Conversation.findAndCountAll({
-            where: { user_id: userId },
+            where,
             order: [['last_message_at', 'DESC']],
             limit,
             offset,
@@ -52,8 +64,9 @@ export class ConversationRepository {
     }
 
     // ─────────────────────────────────────────────
-    // NOVO: Buscar mensagens de uma conversa
-    // Valida que a conversa pertence ao usuário
+    // Mensagens de uma conversa, paginadas a partir das MAIS RECENTES:
+    // page 1 = últimas `limit` mensagens, page 2 = as anteriores, etc.
+    // Cada página volta em ordem cronológica.
     // ─────────────────────────────────────────────
     static async findMessagesByConversation(
         conversationId: string,
@@ -72,18 +85,28 @@ export class ConversationRepository {
 
         const { count, rows } = await Messages.findAndCountAll({
             where: { conversations_id: conversationId },
-            order: [['created_at', 'ASC']], // mensagens em ordem cronológica
+            order: [['created_at', 'DESC']],
             limit,
             offset,
         })
 
         return {
             conversation: conversa.toJSON(),
-            messages: rows.map(r => r.toJSON()),
+            messages: rows.map(r => r.toJSON()).reverse(),
             total: count,
             page,
             limit,
             totalPages: Math.ceil(count / limit),
         }
+    }
+
+    // Últimas mensagens da conversa (contexto para a IA), em ordem cronológica
+    static async findRecentMessages(conversationId: string, limit: number) {
+        const rows = await Messages.findAll({
+            where: { conversations_id: conversationId, role: { [Op.in]: ['user', 'assistant'] } },
+            order: [['created_at', 'DESC']],
+            limit,
+        })
+        return rows.map(r => r.toJSON()).reverse()
     }
 }
