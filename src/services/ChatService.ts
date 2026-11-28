@@ -28,10 +28,13 @@ export class ChatService {
         const conversa = await ConversationRepository.findById(conversationId);
         if (!conversa || conversa.get('user_id') !== userId) return [];
         const mensagens = await ConversationRepository.findRecentMessages(conversationId, HISTORICO_MENSAGENS);
-        return mensagens.map((m: any) => ({
-            role: m.role as 'user' | 'assistant',
-            content: String(m.content).slice(0, HISTORICO_MAX_CHARS),
-        }));
+        // O RAG rejeita a pergunta inteira (422) se alguma mensagem do histórico vier vazia
+        return mensagens
+            .map((m: any) => ({
+                role: m.role as 'user' | 'assistant',
+                content: String(m.content ?? '').trim().slice(0, HISTORICO_MAX_CHARS),
+            }))
+            .filter((m) => m.content.length > 0);
     }
 
     static async askMatia(dto: AskQuestionDTO, userId: string): Promise<ChatResponseDTO> {

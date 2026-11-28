@@ -141,6 +141,8 @@ await fastify.register(cors, {
     'http://192.168.17.22',
     'https://matia-legal-ai.vercel.app',
     'https://www.matia.com.br',
+    // Endereço público do front (ex.: https://192.168.17.16), definido no .env
+    ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL.replace(/\/$/, '')] : []),
   ],
 
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],

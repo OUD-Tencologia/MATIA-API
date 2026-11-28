@@ -108,12 +108,23 @@ describe('Histórico de conversas', () => {
       expect(await ChatService.montarHistorico(conversaId, '11111111-1111-1111-1111-111111111111')).toEqual([])
     })
 
+    it('ignora mensagens vazias (o RAG recusaria a pergunta inteira)', async () => {
+      await Messages.create({
+        conversations_id: conversaId,
+        role: 'assistant',
+        content: '   ',
+        created_at: new Date(Date.now() + 1000),
+      } as any)
+      const historico = await ChatService.montarHistorico(conversaId, userId)
+      expect(historico.every((m) => m.content.length > 0)).toBe(true)
+    })
+
     it('corta mensagens muito longas', async () => {
       await Messages.create({
         conversations_id: conversaId,
         role: 'assistant',
         content: 'x'.repeat(5000),
-        created_at: new Date(),
+        created_at: new Date(Date.now() + 2000),
       } as any)
       const historico = await ChatService.montarHistorico(conversaId, userId)
       expect(historico.at(-1)!.content).toHaveLength(2000)

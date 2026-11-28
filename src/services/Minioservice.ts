@@ -11,13 +11,18 @@ const minioClient = new Minio.Client({
     secretKey: process.env.MINIO_ROOT_PASSWORD || 'admin123456',
 })
 
-// Cliente Público: Usado EXCLUSIVAMENTE para gerar assinaturas criptográficas (URLs) válidas para o navegador externo
+// Cliente Público: usado SÓ para assinar URLs que o navegador abre. A assinatura inclui o host,
+// então ele precisa ser o endereço que o usuário acessa:
+//   - hoje (http):        MINIO_PUBLIC_HOST=192.168.17.16, porta 9000 (MinIO exposto direto)
+//   - com HTTPS no nginx: MINIO_PUBLIC_PORT=443, MINIO_PUBLIC_USE_SSL=true (nginx repassa /<bucket>/ ao MinIO)
 const publicMinioClient = new Minio.Client({
-    endPoint: '192.168.17.16', // O IP real da VPS que o navegador usa
-    port: parseInt(process.env.MINIO_PORT || '9000'),
-    useSSL: process.env.MINIO_USE_SSL === 'true',
+    endPoint: process.env.MINIO_PUBLIC_HOST || '192.168.17.16',
+    port: parseInt(process.env.MINIO_PUBLIC_PORT || process.env.MINIO_PORT || '9000'),
+    useSSL: (process.env.MINIO_PUBLIC_USE_SSL ?? process.env.MINIO_USE_SSL) === 'true',
     accessKey: process.env.MINIO_ROOT_USER || 'admin',
     secretKey: process.env.MINIO_ROOT_PASSWORD || 'admin123456',
+    // Região fixa: assinar a URL não precisa consultar o servidor
+    region: process.env.MINIO_REGION || 'us-east-1',
 })
 
 const BUCKET = process.env.MINIO_BUCKET || 'matia-documentos'
