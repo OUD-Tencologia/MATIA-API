@@ -57,7 +57,17 @@ fi
 log "Testes (docker build --target test)"
 if ! docker build --quiet --target test -t "$IMAGEM-test" "$REPO" >/dev/null; then
   log "TESTES FALHARAM — nada foi publicado"
+  docker rmi -f "$IMAGEM-test" >/dev/null 2>&1 || true
   git reset --quiet --hard "$ANTES"; restaurar_infra; exit 1
+fi
+# A imagem de teste (o front tem Chromium: ~3 GB) não é mais necessária
+docker rmi -f "$IMAGEM-test" >/dev/null 2>&1 || true
+
+# Disco: o MinIO recusa uploads e o Postgres pode falhar se o disco encher
+LIVRE_GB=$(df -BG --output=avail "$STACK" | tail -1 | tr -dc '0-9')
+if (( LIVRE_GB < 3 )); then
+  log "Pouco espaço em disco (${LIVRE_GB} GB) — limpando cache de build antes de continuar"
+  docker builder prune -af >/dev/null
 fi
 
 # ── 4. Build e publicação (guardando a imagem atual) ──
@@ -76,7 +86,9 @@ saudavel() {
 for i in $(seq 1 30); do
   if saudavel; then
     log "OK: $SERVICO respondendo em $SAUDE"
-    docker image prune -f >/dev/null; docker builder prune -f --filter until=168h >/dev/null
+    # Limpa imagens sem uso e TODO o cache de build (chegou a 4 GB e encheu o disco em 28/11)
+    docker image prune -f >/dev/null; docker builder prune -af >/dev/null
+    log "Disco livre: $(df -h --output=avail "$STACK" | tail -1 | tr -d ' ')"
     exit 0
   fi
   sleep 3
