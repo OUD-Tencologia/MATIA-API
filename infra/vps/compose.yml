@@ -1,0 +1,107 @@
+# Stack do MATIA na VPS (~/matia). Versionado aqui e copiado pelo deploy (infra/vps/deploy.sh).
+# Segredos ficam só no ~/matia/.env da VPS; configurações não secretas ficam neste arquivo.
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      - frontend
+      - server
+    restart: unless-stopped
+    networks:
+      - default
+      - matia-shared
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    networks:
+      - default
+
+  server:
+    build:
+      context: ./backend
+    env_file: .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - DB_HOST=postgres
+      - REDIS_URL=redis://redis:6379
+      - MINIO_ENDPOINT=minio
+      - MINIO_PORT=9000
+      - TZ=UTC
+      # Endereços públicos (o navegador acessa tudo pelo nginx em HTTPS)
+      - FRONTEND_URL=https://192.168.17.16
+      - MINIO_PUBLIC_HOST=192.168.17.16
+      - MINIO_PUBLIC_PORT=443
+      - MINIO_PUBLIC_USE_SSL=true
+      # RAG (Api-Rag-Matia) na rede compartilhada matia_default
+      - MATIA_RAG_BASE_URL=http://api-rag:8001
+    depends_on:
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    restart: on-failure
+    networks:
+      - default
+      - matia-shared
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks:
+      - default
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASS}
+      POSTGRES_DB: matia
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - default
+
+  minio:
+    # A imagem minio/minio saiu do Docker Hub; a VPS usa a cópia local (RELEASE.2025-09-07).
+    # pull_policy: never impede o compose de tentar baixá-la de novo.
+    image: minio/minio
+    pull_policy: never
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+    networks:
+      - default
+
+networks:
+  default:
+  matia-shared:
+    external: true
+    name: matia_default
+
+volumes:
+  postgres_data:
+  minio_data:

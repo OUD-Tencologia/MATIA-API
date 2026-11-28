@@ -1,3 +1,4 @@
+import healthRoutes from './routes/healthRoutes.js'
 import './init.js';
 import cors from '@fastify/cors'
 import type { FastifyRequest, FastifyReply } from 'fastify';
@@ -183,6 +184,7 @@ await fastify.register(swagger, {
 }); // Fecha o register
 
 // --- REGISTRO DE ROTAS ---
+await fastify.register(healthRoutes, { prefix: '/api' })
 await fastify.register(loginRoutes, { prefix: '/api/auth' })
 await fastify.register(companyRoutes, { prefix: '/api/companies' })
 await fastify.register(profileRoutes, { prefix: '/api/profile' })

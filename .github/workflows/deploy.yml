@@ -1,29 +1,27 @@
-name: Deploy para VPS
+name: Deploy na VPS
 
+# Push na main → o runner self-hosted da VPS roda infra/vps/deploy.sh (no repo MATIA-API):
+# testes em Docker, build, health check e rollback automático se a versão nova não subir.
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
+
+# Deploys do mesmo repositório em fila (o script ainda usa um lock entre backend e frontend)
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
 
 jobs:
   deploy:
-    name: Build & Deploy
+    name: Backend (MATIA-API)
     runs-on: [self-hosted, Linux, X64]
-
+    timeout-minutes: 45
     steps:
-      - name: Checkout do código
-        uses: actions/checkout@v4
-
-      - name: Atualizar código
+      - name: Buscar o script de deploy (sempre a versão da main do MATIA-API)
         run: |
-          cd ~/matia/backend
-          git reset --hard
-          git pull origin main
+          git -C ~/matia/backend fetch --quiet origin main
+          git -C ~/matia/backend show origin/main:infra/vps/deploy.sh > "$RUNNER_TEMP/deploy.sh"
 
-      - name: Rebuild e restart do servidor
-        run: |
-          cd ~/matia
-          docker compose up -d --build server
-
-      - name: Limpar imagens antigas
-        run: docker image prune -f
+      - name: Deploy (server)
+        run: bash "$RUNNER_TEMP/deploy.sh" server
