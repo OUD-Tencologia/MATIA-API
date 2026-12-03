@@ -1,12 +1,13 @@
 import axios from 'axios';
 import { UserRepository } from '../repositories/UserRepository.js';
-import { CompanyRepository } from '../repositories/CompanyRepository.js';
 import { LlmConfigRepository } from '../repositories/LlmConfigRepository.js';
 import { ChatRepository } from '../repositories/ChatRepository.js';
 import { ConversationRepository } from '../repositories/ConversationRepository.js';
 import { MinioService } from '../services/Minioservice.js';
 import { PdfService } from '../services/PdfService.js';
-import { UserNotFoundError, InternalServerError } from '../errors/errors.js';
+import { InternalServerError } from '../errors/errors.js';
+import { AppError } from '../errors/appError.js';
+import { CompanyAccessGuard } from './CompanyAccessGuard.js';
 import { AskQuestionDTO, ChatResponseDTO } from "../dtos/ChatDTO.js";
 import * as http from "node:http";
 import { ragBaseUrl } from '../config/rag.js';
@@ -40,24 +41,8 @@ export class ChatService {
 
     static async askMatia(dto: AskQuestionDTO, userId: string): Promise<ChatResponseDTO> {
         try {
-            // 1. Validar o Usuário
-            const user = await UserRepository.findByIdForAuth(userId);
-            if (!user) throw new UserNotFoundError(userId);
-
-            const rawUser = user.get ? user.get({ plain: true }) : user;
-            const role = rawUser.role;
-            let companyId = rawUser.empresa_id;
-
-            // 2. Validação de Empresa
-            if (role !== 'SUPER-ADMIN') {
-                if (!companyId) throw new Error('Usuário não possui uma empresa vinculada para acessar a IA.');
-                const company = await CompanyRepository.findById(companyId);
-                if (!company) throw new Error('Empresa vinculada ao usuário não encontrada.');
-                const rawCompany = company.get ? company.get({ plain: true }) : company;
-                if (rawCompany.active === false) throw new Error('O acesso desta empresa está suspenso.');
-            } else {
-                companyId = null;
-            }
+            // 1–2. Usuário existe e a empresa está ativa (SUPER-ADMIN não tem empresa)
+            const { companyId } = await CompanyAccessGuard.assertActive(userId);
 
             // 3. Buscar a IA Padrão
             const config = await LlmConfigRepository.findPadrao();
@@ -167,6 +152,8 @@ export class ChatService {
             };
 
         } catch (error: any) {
+            // Erros de negócio (empresa suspensa, usuário inexistente...) seguem com o status certo
+            if (error instanceof AppError) throw error;
             if (error.response) {
                 console.error(`[ChatService] Erro da API Python (${error.response.status}):`, JSON.stringify(error.response.data));
             } else {

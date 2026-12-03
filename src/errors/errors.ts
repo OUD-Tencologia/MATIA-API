@@ -237,3 +237,72 @@ export class TimeoutError extends InternalServerError {
 
 
 }
+
+// ─── Spec 001: DOCX com template e assinatura ─────────────────────────────
+
+/** Arquivo de template não é um .docx (extensão, MIME ou conteúdo). 415 */
+export class TemplateInvalidFormatError extends AppError {
+  constructor(message = 'Envie um arquivo Word no formato .docx.') {
+    super(415, ErrorCodes.TEMPLATE_INVALID_FORMAT, message)
+  }
+}
+
+/** .docx protegido por senha ou arquivo OLE (.doc antigo). 422 */
+export class TemplateProtectedError extends AppError {
+  constructor(
+    message = 'O arquivo está protegido por senha ou é um .doc antigo. Remova a proteção ou salve como .docx no Word.'
+  ) {
+    super(422, ErrorCodes.TEMPLATE_PROTECTED, message)
+  }
+}
+
+export class TemplateCorruptedError extends AppError {
+  constructor(message = 'Não foi possível abrir o arquivo: ele parece estar corrompido.') {
+    super(422, ErrorCodes.TEMPLATE_CORRUPTED, message)
+  }
+}
+
+export class TemplateMacroNotAllowedError extends AppError {
+  constructor(message = 'Arquivos com macros (.docm) não são aceitos. Salve como .docx sem macros.') {
+    super(422, ErrorCodes.TEMPLATE_MACRO_NOT_ALLOWED, message)
+  }
+}
+
+export class TemplateNameTakenError extends AppError {
+  constructor(name: string) {
+    super(409, ErrorCodes.TEMPLATE_NAME_TAKEN, `Você já tem um template chamado "${name}".`, { field: 'name' })
+  }
+}
+
+/** A conversa não tem resposta do assistente para virar documento. 422 */
+export class NoDocumentContentError extends AppError {
+  constructor(message = 'Esta conversa ainda não tem uma resposta da IA para gerar o documento.') {
+    super(422, ErrorCodes.NO_DOCUMENT_CONTENT, message)
+  }
+}
+
+export class SignatureInvalidOabError extends AppError {
+  constructor(message = 'Número de OAB inválido: use de 1 a 7 dígitos, com uma letra opcional no fim.') {
+    super(400, ErrorCodes.SIGNATURE_INVALID_OAB, message, { field: 'oab_number' })
+  }
+}
+
+export class FileTooLargeError extends AppError {
+  constructor(maxBytes: number) {
+    const mb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10
+    super(413, ErrorCodes.FILE_TOO_LARGE, `O arquivo passa do limite de ${mb} MB.`, { maxBytes })
+  }
+}
+
+export class UnsupportedMediaTypeError extends AppError {
+  constructor(message: string) {
+    super(415, ErrorCodes.UNSUPPORTED_MEDIA_TYPE, message)
+  }
+}
+
+/** Usuário de empresa inativa (ou sem empresa) nos fluxos de IA e documentos. 403 */
+export class CompanySuspendedError extends AppError {
+  constructor(message = 'O acesso desta empresa está suspenso.') {
+    super(403, ErrorCodes.COMPANY_SUSPENDED, message)
+  }
+}

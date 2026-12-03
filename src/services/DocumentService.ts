@@ -1,13 +1,14 @@
 import axios from 'axios'
 import FormData from 'form-data'
 import { UserRepository } from '../repositories/UserRepository.js'
-import { CompanyRepository } from '../repositories/CompanyRepository.js'
+import { CompanyAccessGuard } from './CompanyAccessGuard.js'
+import { AppError } from '../errors/appError.js'
 import { LlmConfigRepository } from '../repositories/LlmConfigRepository.js'
 import { ChatRepository } from '../repositories/ChatRepository.js'
 import { DocumentRepository } from '../repositories/DocumentRepository.js'
 import { MinioService } from "../services/Minioservice.js"
 import { PdfService } from "../services/PdfService.js"
-import { UserNotFoundError, InternalServerError, DocumentNotFoundError } from '../errors/errors.js'
+import { InternalServerError, DocumentNotFoundError } from '../errors/errors.js'
 import type { UploadDocumentDTO, AskDocumentDTO, UploadDocumentResponseDTO, AskDocumentResponseDTO } from '../dtos/DocumentDTO.js'
 import * as http from 'node:http'
 import { ragBaseUrl } from '../config/rag.js'
@@ -65,22 +66,7 @@ export class DocumentService {
         userId: string
     ): Promise<UploadDocumentResponseDTO> {
         try {
-            const user = await UserRepository.findByIdForAuth(userId)
-            if (!user) throw new UserNotFoundError(userId)
-
-            const rawUser = user.get ? user.get({ plain: true }) : user
-            const role = rawUser.role
-            let companyId = rawUser.empresa_id
-
-            if (role !== 'SUPER-ADMIN') {
-                if (!companyId) throw new Error('Usuário não possui uma empresa vinculada.')
-                const company = await CompanyRepository.findById(companyId)
-                if (!company) throw new Error('Empresa vinculada ao usuário não encontrada.')
-                const rawCompany = company.get ? company.get({ plain: true }) : company
-                if (rawCompany.active === false) throw new Error('O acesso desta empresa está suspenso.')
-            } else {
-                companyId = null
-            }
+            const { companyId } = await CompanyAccessGuard.assertActive(userId)
 
             const minioPath = await MinioService.uploadBuffer(fileBuffer, originalName, mimeType, userId, companyId)
             console.log(`[DocumentService] Arquivo salvo no MinIO: ${minioPath}`)
@@ -137,6 +123,7 @@ export class DocumentService {
             }
 
         } catch (error: any) {
+            if (error instanceof AppError) throw error
             if (error.response) {
                 console.error(`[DocumentService] Erro do RAG no upload (${error.response.status}):`, JSON.stringify(error.response.data))
             } else {
@@ -154,22 +141,7 @@ export class DocumentService {
         userId: string
     ): Promise<AskDocumentResponseDTO> {
         try {
-            const user = await UserRepository.findByIdForAuth(userId)
-            if (!user) throw new UserNotFoundError(userId)
-
-            const rawUser = user.get ? user.get({ plain: true }) : user
-            const role = rawUser.role
-            let companyId = rawUser.empresa_id
-
-            if (role !== 'SUPER-ADMIN') {
-                if (!companyId) throw new Error('Usuário não possui uma empresa vinculada.')
-                const company = await CompanyRepository.findById(companyId)
-                if (!company) throw new Error('Empresa vinculada ao usuário não encontrada.')
-                const rawCompany = company.get ? company.get({ plain: true }) : company
-                if (rawCompany.active === false) throw new Error('O acesso desta empresa está suspenso.')
-            } else {
-                companyId = null
-            }
+            const { companyId } = await CompanyAccessGuard.assertActive(userId)
 
             const config = await LlmConfigRepository.findPadrao()
             if (!config) throw new Error('Nenhuma configuração de IA ativa encontrada.')
@@ -275,6 +247,7 @@ export class DocumentService {
             }
 
         } catch (error: any) {
+            if (error instanceof AppError) throw error
             if (error.response) {
                 console.error(`[DocumentService] Erro do RAG no ask (${error.response.status}):`, JSON.stringify(error.response.data))
             } else {

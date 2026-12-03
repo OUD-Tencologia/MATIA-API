@@ -2,9 +2,19 @@
 
 import Company from "./company.js";
 import Profile from "./profile.js";
+import Conversation from "./conversation.js";
+import Messages from "./messages.js";
+import DocumentTemplate from "./DocumentTemplate.js";
+import UserSignature from "./UserSignature.js";
+import TextSnippet from "./TextSnippet.js";
+import GeneratedDocument from "./GeneratedDocument.js";
+
+let montadas = false;
 
 export function setupAssociations() {
-    console.log('🔗 Montando associações do banco de dados...');
+    // Idempotente: server.ts e os helpers de teste chamam esta função
+    if (montadas) return;
+    montadas = true;
 
     // 1:N -> Uma Empresa tem Vários Perfis
     Company.hasMany(Profile, {
@@ -19,5 +29,22 @@ export function setupAssociations() {
         as: 'company'
     });
 
-    // No futuro, você vai colocar os hasMany de Documents, Messages, etc. aqui!
+    // ─── Spec 001: DOCX com template e assinatura ───
+    Profile.hasMany(DocumentTemplate, { foreignKey: 'owner_id', as: 'documentTemplates', onDelete: 'CASCADE' });
+    DocumentTemplate.belongsTo(Profile, { foreignKey: 'owner_id', as: 'owner' });
+
+    Profile.hasOne(UserSignature, { foreignKey: 'owner_id', as: 'signature', onDelete: 'CASCADE' });
+    UserSignature.belongsTo(Profile, { foreignKey: 'owner_id', as: 'owner' });
+
+    Profile.hasMany(TextSnippet, { foreignKey: 'owner_id', as: 'textSnippets', onDelete: 'CASCADE' });
+    TextSnippet.belongsTo(Profile, { foreignKey: 'owner_id', as: 'owner' });
+
+    Profile.hasMany(GeneratedDocument, { foreignKey: 'owner_id', as: 'generatedDocuments', onDelete: 'CASCADE' });
+    GeneratedDocument.belongsTo(Profile, { foreignKey: 'owner_id', as: 'owner' });
+    Conversation.hasMany(GeneratedDocument, { foreignKey: 'conversation_id', as: 'generatedDocuments', onDelete: 'CASCADE' });
+    GeneratedDocument.belongsTo(Conversation, { foreignKey: 'conversation_id', as: 'conversation' });
+    Messages.hasMany(GeneratedDocument, { foreignKey: 'source_message_id', as: 'generatedDocuments' });
+    GeneratedDocument.belongsTo(Messages, { foreignKey: 'source_message_id', as: 'sourceMessage' });
+    DocumentTemplate.hasMany(GeneratedDocument, { foreignKey: 'template_id', as: 'generatedDocuments' });
+    GeneratedDocument.belongsTo(DocumentTemplate, { foreignKey: 'template_id', as: 'template' });
 }

@@ -34,6 +34,8 @@ export interface ProfileAttributes {
     password_reset_token?: string | null;
     password_reset_expires?: Date | null;
     primeiro_acesso: boolean;
+    /** Spec 001: gerar o Word direto, sem a janela de confirmação */
+    docx_skip_confirmation: boolean;
 }
 
 export interface ProfileCreationAttributes
@@ -58,6 +60,7 @@ export interface ProfileCreationAttributes
         | 'password_reset_token'
         | 'password_reset_expires'
         | 'primeiro_acesso'
+        | 'docx_skip_confirmation'
     > {}
 
 class Profile
@@ -93,6 +96,7 @@ class Profile
     declare public password_reset_token: string | null
     declare public password_reset_expires: Date | null
     declare public primeiro_acesso: boolean;
+    declare public docx_skip_confirmation: boolean;
 }
 
 Profile.init(
@@ -217,7 +221,12 @@ Profile.init(
             type: DataTypes.BOOLEAN,
             allowNull: false,
             defaultValue: true,
-        }
+        },
+        docx_skip_confirmation: {
+            type: DataTypes.BOOLEAN,
+            allowNull: false,
+            defaultValue: false,
+        },
     },
     {
         sequelize,

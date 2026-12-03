@@ -1,0 +1,49 @@
+/**
+ * MinIO em memória para os testes (nenhum teste depende de rede — constituição, Princípio VI).
+ *
+ * Uso (vi.mock é içado para o topo do arquivo, por isso a fábrica importa este módulo):
+ *   vi.mock('../src/services/Minioservice.js', async () => (await import('./helpers/minioMock.js')).minioModuleMock)
+ *   import { minioStore } from './helpers/minioMock.js'
+ */
+import { vi } from 'vitest'
+
+export const minioStore = new Map<string, { buffer: Buffer; contentType: string }>()
+
+export const MinioServiceMock = {
+  uploadObjeto: vi.fn(async (objectName: string, buffer: Buffer, contentType: string) => {
+    minioStore.set(objectName, { buffer: Buffer.from(buffer), contentType })
+  }),
+  lerBuffer: vi.fn(async (objectName: string) => {
+    const item = minioStore.get(objectName)
+    if (!item) throw Object.assign(new Error(`NoSuchKey: ${objectName}`), { code: 'NoSuchKey' })
+    return Buffer.from(item.buffer)
+  }),
+  getPresignedUrl: vi.fn(async (objectName: string, ttlSeconds = 900, downloadName?: string) => ({
+    url: `https://minio.teste/${objectName}?ttl=${ttlSeconds}${downloadName ? `&name=${encodeURIComponent(downloadName)}` : ''}`,
+    expires_at: new Date(Date.now() + ttlSeconds * 1000).toISOString(),
+  })),
+  gerarUrlTemporaria: vi.fn(async (objectName: string) => `https://minio.teste/${objectName}?assinada`),
+  deleteObject: vi.fn(async (objectName: string) => {
+    minioStore.delete(objectName)
+  }),
+  deletar: vi.fn(async (objectName: string) => {
+    minioStore.delete(objectName)
+  }),
+  deletePrefix: vi.fn(async (prefix: string) => {
+    let n = 0
+    for (const key of [...minioStore.keys()]) {
+      if (key.startsWith(prefix)) {
+        minioStore.delete(key)
+        n++
+      }
+    }
+    return n
+  }),
+}
+
+export const minioModuleMock = { MinioService: MinioServiceMock }
+
+export function resetMinio(): void {
+  minioStore.clear()
+  for (const fn of Object.values(MinioServiceMock)) fn.mockClear()
+}

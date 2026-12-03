@@ -1,6 +1,9 @@
 import * as Minio from 'minio'
 import { randomUUID } from 'crypto'
 import path from 'path'
+import { Logger } from '../utils/logger.js'
+
+const log = new Logger()
 
 // Cliente Interno: Usado para salvar/deletar arquivos na rede interna do Docker
 const minioClient = new Minio.Client({
@@ -13,10 +16,11 @@ const minioClient = new Minio.Client({
 
 // Cliente Público: usado SÓ para assinar URLs que o navegador abre. A assinatura inclui o host,
 // então ele precisa ser o endereço que o usuário acessa:
-//   - hoje (http):        MINIO_PUBLIC_HOST=192.168.17.16, porta 9000 (MinIO exposto direto)
-//   - com HTTPS no nginx: MINIO_PUBLIC_PORT=443, MINIO_PUBLIC_USE_SSL=true (nginx repassa /<bucket>/ ao MinIO)
+//   - VPS com HTTPS no nginx: MINIO_PUBLIC_HOST=<ip/domínio>, MINIO_PUBLIC_PORT=443, MINIO_PUBLIC_USE_SSL=true
+//   - desenvolvimento local:  MINIO_PUBLIC_HOST=localhost, MINIO_PUBLIC_PORT=9000
+// Sem MINIO_PUBLIC_HOST, usa o endereço interno (só funciona se o navegador alcançar o mesmo host).
 const publicMinioClient = new Minio.Client({
-    endPoint: process.env.MINIO_PUBLIC_HOST || '192.168.17.16',
+    endPoint: process.env.MINIO_PUBLIC_HOST || process.env.MINIO_ENDPOINT || 'localhost',
     port: parseInt(process.env.MINIO_PUBLIC_PORT || process.env.MINIO_PORT || '9000'),
     useSSL: (process.env.MINIO_PUBLIC_USE_SSL ?? process.env.MINIO_USE_SSL) === 'true',
     accessKey: process.env.MINIO_ROOT_USER || 'admin',
@@ -32,14 +36,15 @@ async function garantirBucket() {
         const existe = await minioClient.bucketExists(BUCKET)
         if (!existe) {
             await minioClient.makeBucket(BUCKET)
-            console.log(`[MinioService] Bucket "${BUCKET}" criado com sucesso.`)
+            log.info(`[MinioService] Bucket "${BUCKET}" criado`)
         }
     } catch (err) {
-        console.error('[MinioService] Erro ao verificar/criar bucket:', err)
+        log.error('[MinioService] Erro ao verificar/criar bucket', err as Error)
     }
 }
 
-garantirBucket()
+// Nos testes não há MinIO
+if (process.env.NODE_ENV !== 'test') garantirBucket()
 
 export class MinioService {
 
@@ -59,7 +64,7 @@ export class MinioService {
             'X-Original-Name': encodeURIComponent(originalName),
         })
 
-        console.log(`[MinioService] Arquivo salvo: ${objectName}`)
+        log.info('[MinioService] Arquivo salvo', { objectName })
         return objectName
     }
 
@@ -80,7 +85,7 @@ export class MinioService {
             'Content-Type': 'application/pdf',
         })
 
-        console.log(`[MinioService] PDF salvo: ${objectName}`)
+        log.info('[MinioService] PDF salvo', { objectName })
 
         // A URL assinada expira; o objectName fica salvo na mensagem para gerar outra depois
         return { objectName, url: await this.gerarUrlTemporaria(objectName, 3600) }
@@ -106,6 +111,58 @@ export class MinioService {
 
     static async deletar(objectName: string): Promise<void> {
         await minioClient.removeObject(BUCKET, objectName)
-        console.log(`[MinioService] Arquivo removido: ${objectName}`)
+        log.info('[MinioService] Arquivo removido', { objectName })
     }
+
+    // ─── Spec 001: chaves por dono (users/{userId}/...) ──────────────────
+
+    /** Lê o objeto inteiro em memória (templates .docx, logos, imagens de assinatura — poucos MB). */
+    static async lerBuffer(objectName: string): Promise<Buffer> {
+        const stream = await minioClient.getObject(BUCKET, objectName)
+        const partes: Buffer[] = []
+        for await (const parte of stream) partes.push(Buffer.isBuffer(parte) ? parte : Buffer.from(parte))
+        return Buffer.concat(partes)
+    }
+
+    /**
+     * URL temporária (padrão 15 min) para o navegador baixar o objeto.
+     * Com `downloadName`, o arquivo baixa com esse nome (Content-Disposition).
+     */
+    static async getPresignedUrl(
+        objectName: string,
+        ttlSeconds = 900,
+        downloadName?: string
+    ): Promise<{ url: string; expires_at: string }> {
+        const headers = downloadName
+            ? { 'response-content-disposition': contentDisposition(downloadName) }
+            : undefined
+        const url = await publicMinioClient.presignedGetObject(BUCKET, objectName, ttlSeconds, headers)
+        return { url, expires_at: new Date(Date.now() + ttlSeconds * 1000).toISOString() }
+    }
+
+    /** Remove o objeto sem lançar erro se ele não existir mais (exclusões em cascata). */
+    static async deleteObject(objectName: string): Promise<void> {
+        try {
+            await minioClient.removeObject(BUCKET, objectName)
+        } catch (err) {
+            log.warn('[MinioService] Falha ao remover objeto', { objectName, error: (err as Error).message })
+        }
+    }
+
+    /** Remove todos os objetos sob um prefixo (ex.: users/{id}/ ao excluir um usuário). */
+    static async deletePrefix(prefix: string): Promise<number> {
+        const nomes: string[] = []
+        const stream = minioClient.listObjectsV2(BUCKET, prefix, true)
+        for await (const item of stream as AsyncIterable<{ name?: string }>) {
+            if (item.name) nomes.push(item.name)
+        }
+        if (nomes.length) await minioClient.removeObjects(BUCKET, nomes)
+        return nomes.length
+    }
+}
+
+/** Content-Disposition com nome UTF-8 (RFC 5987) e fallback ASCII. */
+export function contentDisposition(nome: string): string {
+    const ascii = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')
+    return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(nome)}`
 }
