@@ -178,8 +178,9 @@ export class ClosingProcessor {
   }
 }
 
-/** Imagem inline (assinatura escaneada) — DrawingML mínimo aceito por Word e LibreOffice. */
-export function inlineImageXml(relIdPlaceholder: string, cx: number, cy: number, id = 1, nome = 'Assinatura'): string {
+/** Imagem inline (assinatura escaneada) — DrawingML mínimo aceito por Word e LibreOffice.
+ *  `id` alto para não colidir com os docPr do timbrado (Word reclama de ids repetidos). */
+export function inlineImageXml(relIdPlaceholder: string, cx: number, cy: number, id = 4242, nome = 'Assinatura'): string {
   return (
     '<w:r><w:drawing>' +
     `<wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">` +

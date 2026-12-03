@@ -18,6 +18,7 @@ import { Logger } from '../utils/logger.js'
 import { CompanyAccessGuard } from './CompanyAccessGuard.js'
 import { MinioService } from './Minioservice.js'
 import { formatSignatureLine } from './signatureFormat.js'
+import { SignatureService, signatureImageExtent } from './SignatureService.js'
 import { DEFAULT_TEMPLATE_NAME, getDefaultTemplate } from './docx/DefaultTemplate.js'
 import { assembleDocument } from './docx/DocumentAssembler.js'
 import { LegalDocTypeDetector, type LegalDocType } from './docx/LegalDocTypeDetector.js'
@@ -25,6 +26,7 @@ import { TemplateCompositionError } from './docx/TemplateComposer.js'
 import { TitleSuggester } from './docx/TitleSuggester.js'
 
 const log = new Logger()
+const SIGNATURE_IMAGE_PLACEHOLDER = '__MATIA_IMG_signature__'
 const MAX_CANDIDATOS = 5
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
@@ -197,6 +199,7 @@ export class GeneratedDocumentService {
     ])
     const usarAssinatura = !!assinatura && input.include_signature !== false
     const a = assinatura?.get({ plain: true }) as any
+    const imagem = usarAssinatura && assinatura ? await SignatureService.loadImage(assinatura) : null
 
     let buffer: Buffer
     try {
@@ -207,8 +210,15 @@ export class GeneratedDocumentService {
         closing: {
           city: a?.city ?? null,
           closingText: usarAssinatura ? (a?.closing_text ?? null) : null,
-          signature: usarAssinatura ? { displayName: a.display_name, formattedLine: formatSignatureLine(a) } : null,
+          signature: usarAssinatura
+            ? {
+                displayName: a.display_name,
+                formattedLine: formatSignatureLine(a),
+                image: imagem ? { placeholder: SIGNATURE_IMAGE_PLACEHOLDER, ...signatureImageExtent(imagem.info) } : null,
+              }
+            : null,
         },
+        images: imagem ? [{ placeholder: SIGNATURE_IMAGE_PLACEHOLDER, buffer: imagem.buffer, extension: imagem.info.type }] : [],
       })
     } catch (err) {
       if (err instanceof TemplateCompositionError) throw new TemplateCorruptedError()

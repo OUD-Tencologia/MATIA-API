@@ -46,6 +46,7 @@ import { setupAssociations } from "./models/setupAssociations.js";
 import llmConfigRoutes from "./routes/llmConfigRoutes.js";
 import generatedDocumentRoutes from './routes/generatedDocumentRoutes.js'
 import documentTemplateRoutes from './routes/documentTemplateRoutes.js'
+import signatureRoutes from './routes/signatureRoutes.js'
 
 
 const fastify: FastifyInstance = Fastify({
@@ -217,6 +218,7 @@ await fastify.register(userActivityLogsRoutes, { prefix: '/api/user_activity_log
 await fastify.register(userRoleRoutes, { prefix: '/api/user_roles' })
 await fastify.register(generatedDocumentRoutes, { prefix: '/api/generated-documents' })
 await fastify.register(documentTemplateRoutes, { prefix: '/api/document-templates' })
+await fastify.register(signatureRoutes, { prefix: '/api/signature' })
 
 await fastify.register(swaggerUi, {
   routePrefix: '/docs',

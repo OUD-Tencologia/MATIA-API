@@ -188,6 +188,34 @@ describe('Rotas /api/generated-documents', () => {
         payload: { conversation_id: conversaA.id, template_id: null, include_signature: false },
       })
       expect(semNada.json().data.document).toMatchObject({ template_name_snapshot: 'Modelo MATIA', included_signature: false })
+      const semAssinatura = inspectDocx(minioStore.get(`users/${a.userA.id}/generated/${semNada.json().data.document.id}.docx`)!.buffer)
+      expect(semAssinatura.text).not.toContain('OAB nº 215876')
+    })
+
+    it('assinatura com imagem: imagem em word/media, relação e desenho antes do nome', async () => {
+      const imgKey = `users/${a.userA.id}/signature/assinatura.png`
+      minioStore.set(imgKey, { buffer: readFileSync(path.join(fixtures, '..', 'images', 'signature.png')), contentType: 'image/png' })
+      await UserSignature.update({ image_storage_key: imgKey, closing_text: 'Termos em que, pede deferimento.' }, { where: { owner_id: a.userA.id } })
+
+      const res = await app.inject({ method: 'POST', url: '/gd', headers: a.userA.auth, payload: { conversation_id: conversaA.id, template_id: null } })
+      const docx = inspectDocx(minioStore.get(`users/${a.userA.id}/generated/${res.json().data.document.id}.docx`)!.buffer)
+      const midia = docx.files.find((f) => /^word\/media\/matia-.*\.png$/.test(f))
+      expect(midia).toBeTruthy()
+      const rels = docx.read('word/_rels/document.xml.rels')!
+      const relId = rels.match(new RegExp(`Id="([^"]+)"[^>]*Target="${midia!.slice('word/'.length)}"`))?.[1]
+      expect(relId).toBeTruthy()
+      expect(docx.document).toContain(`r:embed="${relId}"`)
+      expect(docx.document).not.toContain('__MATIA_IMG_signature__')
+      expect(docx.document.indexOf('<w:drawing>')).toBeLessThan(docx.document.indexOf('Ana Souza'))
+      expect(docx.read('[Content_Types].xml')).toMatch(/Extension="png"/i)
+
+      // MinIO sem a imagem: gera assim mesmo, sem o desenho
+      minioStore.delete(imgKey)
+      const semImg = await app.inject({ method: 'POST', url: '/gd', headers: a.userA.auth, payload: { conversation_id: conversaA.id, template_id: null } })
+      expect(semImg.statusCode).toBe(201)
+      const d2 = inspectDocx(minioStore.get(`users/${a.userA.id}/generated/${semImg.json().data.document.id}.docx`)!.buffer)
+      expect(d2.document).not.toContain('<w:drawing>')
+      expect(d2.text).toContain('Ana Souza')
     })
 
     it('template de outro usuário → 404, sem cair no padrão', async () => {

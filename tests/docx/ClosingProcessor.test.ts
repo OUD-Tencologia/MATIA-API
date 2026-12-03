@@ -123,3 +123,63 @@ describe('renderClosingXml', () => {
     expect(xml).toContain('Advogada - OAB nº 0215876/SP')
   })
 })
+
+describe('ClosingProcessor + assinatura do usuário (US3)', () => {
+  const ASSINATURA = { displayName: 'Ana Souza', formattedLine: 'Advogada - OAB nº 0215876/SP' }
+  const PECA = [
+    'Requer a improcedência dos pedidos.',
+    '',
+    'Local, data.',
+    '',
+    '[Nome do Advogado]',
+    'OAB/UF nº ______',
+  ].join('\n')
+
+  it('ordem: fecho → local/data → imagem → nome → linha da OAB', () => {
+    const r = ClosingProcessor.process(PECA, {
+      ...opts,
+      city: 'Cuiabá',
+      closingText: 'Termos em que, pede deferimento.',
+      signature: { ...ASSINATURA, image: { placeholder: '__IMG__', widthEmu: 1_800_000, heightEmu: 600_000 } },
+    })
+    const xml = renderClosingXml(r)
+    const pos = ['Termos em que, pede deferimento.', 'Cuiabá, 3 de dezembro de 2026.', '__IMG__', 'Ana Souza', 'Advogada - OAB nº 0215876/SP'].map((t) =>
+      xml.indexOf(t)
+    )
+    expect(pos.every((p) => p >= 0)).toBe(true)
+    expect([...pos].sort((x, y) => x - y)).toEqual(pos)
+    expect(xml).toContain('<wp:extent cx="1800000" cy="600000"/>')
+  })
+
+  it('a assinatura genérica da IA dá lugar à do usuário', () => {
+    const r = ClosingProcessor.process(PECA, { ...opts, signature: ASSINATURA })
+    const xml = renderClosingXml(r)
+    expect(r.bodyMarkdown).not.toContain('[Nome do Advogado]')
+    expect(r.tailMarkdown).toBe('')
+    expect(xml).not.toContain('Nome do Advogado')
+    expect(xml).not.toContain('______')
+    expect(xml).toContain('Ana Souza')
+  })
+
+  it('insere o fecho preferido (closing_text) quando a peça não tem fecho', () => {
+    const r = ClosingProcessor.process(PECA, { ...opts, closingText: 'Nestes termos, pede deferimento.', signature: ASSINATURA })
+    expect(r.closingText).toBe('Nestes termos, pede deferimento.')
+    const comFecho = ClosingProcessor.process(`Pede deferimento.\n\n${PECA}`, { ...opts, closingText: 'Nestes termos, pede deferimento.' })
+    expect(comFecho.closingText).toBeNull()
+  })
+
+  it('sem imagem: linha em branco para assinar à mão, sem desenho', () => {
+    const xml = renderClosingXml(ClosingProcessor.process(PECA, { ...opts, signature: ASSINATURA }))
+    expect(xml).not.toContain('<w:drawing>')
+    expect(xml).toContain('Ana Souza')
+  })
+
+  it('include_signature=false (signature nula): só a data, sem bloco de assinatura', () => {
+    const r = ClosingProcessor.process(PECA, { ...opts, city: 'Cuiabá', signature: null })
+    const xml = renderClosingXml(r)
+    expect(r.signature).toBeNull()
+    expect(xml).toContain('Cuiabá, 3 de dezembro de 2026.')
+    expect(xml).not.toContain('Ana Souza')
+    expect(xml).not.toContain('OAB')
+  })
+})
