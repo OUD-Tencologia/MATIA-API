@@ -13,6 +13,20 @@ const chatMatiaRoutes = async (fastify: FastifyInstance) => {
                 summary: 'Faz uma pergunta jurídica para a IA (RAG)',
                 description: 'Envia a pergunta para o motor Python, valida a empresa/SaaS e retorna a resposta com fontes.',
                 security: [{ bearerAuth: [] }],
+                body: {
+                    type: 'object',
+                    required: ['question'],
+                    properties: {
+                        question: { type: 'string', minLength: 1 },
+                        conversation_id: { type: 'string', format: 'uuid' },
+                        response_style: { type: 'string', enum: ['objetiva', 'equilibrada', 'detalhada', 'didatica'] },
+                        document_type: {
+                            type: ['string', 'null'],
+                            maxLength: 40,
+                            description: 'Tipo de peça sugerido pelo atalho (contestacao, peticao_inicial, recurso...). Valor desconhecido é ignorado.',
+                        },
+                    },
+                },
             },
             preHandler: [fastify.authenticate],
         },

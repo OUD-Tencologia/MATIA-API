@@ -4,6 +4,8 @@ export interface AskQuestionDTO {
     question: string;
     conversation_id?: string;
     response_style?: 'objetiva' | 'equilibrada' | 'detalhada' | 'didatica';
+    /** Dica do tipo de peça quando a pergunta nasce de um atalho (spec 001, US6). Inválida = ignorada. */
+    document_type?: string | null;
 }
 
 export interface SourceDTO {

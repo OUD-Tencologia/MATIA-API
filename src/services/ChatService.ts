@@ -62,7 +62,10 @@ export class ChatService {
             const pedeWord = DocxIntentDetector.isDocxRequest(dto.question);
             const soWord = DocxIntentDetector.isOnlyDocxRequest(dto.question);
             const isPdf = DocxIntentDetector.shouldGeneratePdf(dto.question);
-            const tipoPedido = LegalDocTypeDetector.detectFromQuestion(dto.question);
+            // Tipo de peça pedido: a dica do atalho (se válida) ou o detectado na pergunta (R12)
+            const tipoPedido = LegalDocTypeDetector.isValid(dto.document_type)
+                ? dto.document_type
+                : LegalDocTypeDetector.detectFromQuestion(dto.question);
 
             // Pedido só do arquivo: não chama o RAG — oferece o Word da última peça da conversa
             if (soWord) return await this.responderPedidoDeWord(dto, userId, companyId, conversaInformada);

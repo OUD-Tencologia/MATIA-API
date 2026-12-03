@@ -79,6 +79,31 @@ describe('POST /api/matia/ask — Word no chat', () => {
     expect(axiosPost.mock.calls[0]![1]).toMatchObject({ document_type: 'contestacao' })
   })
 
+  it('dica do atalho (document_type) tem precedência sobre o detector; inválida é ignorada', async () => {
+    process.env['MATIA_RAG_SEND_DOCUMENT_TYPE'] = 'true'
+    const perguntar = (payload: object) => app.inject({ method: 'POST', url: '/api/matia/ask', headers: a.userA.auth, payload })
+
+    axiosPost.mockResolvedValueOnce(respostaRag('Resposta curta.'))
+    expect((await perguntar({ question: 'Prepare a peça com os dados abaixo: ...', document_type: 'recurso' })).statusCode).toBe(200)
+    expect(axiosPost.mock.calls.at(-1)![1]).toMatchObject({ document_type: 'recurso' })
+
+    axiosPost.mockResolvedValueOnce(respostaRag('Resposta curta.'))
+    await perguntar({ question: 'Elabore uma contestação de cobrança', document_type: 'invalido' })
+    expect(axiosPost.mock.calls.at(-1)![1]).toMatchObject({ document_type: 'contestacao' })
+  })
+
+  it('pergunta comum envia document_type null (flag ligada); flag desligada ignora a dica', async () => {
+    process.env['MATIA_RAG_SEND_DOCUMENT_TYPE'] = 'true'
+    axiosPost.mockResolvedValueOnce(respostaRag('O prazo é de 15 dias.'))
+    await ask('Qual o prazo da contestação?')
+    expect(axiosPost.mock.calls.at(-1)![1]).toMatchObject({ document_type: null })
+
+    delete process.env['MATIA_RAG_SEND_DOCUMENT_TYPE']
+    axiosPost.mockResolvedValueOnce(respostaRag('Resposta curta.'))
+    await app.inject({ method: 'POST', url: '/api/matia/ask', headers: a.userA.auth, payload: { question: 'x', document_type: 'recurso' } })
+    expect(axiosPost.mock.calls.at(-1)![1]).not.toHaveProperty('document_type')
+  })
+
   it('pedido só de Word: não chama o RAG e oferece a última peça da conversa', async () => {
     axiosPost.mockResolvedValueOnce(respostaRag(PECA))
     const primeira = (await ask('Gere uma contestação para o processo 0001234-56.2024.8.26.0100')).json()
