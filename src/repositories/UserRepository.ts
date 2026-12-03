@@ -165,7 +165,7 @@ export class UserRepository {
                 'data_nascimento', 'area_juridica', 'status',
                 'creation_time', 'ultimo_acesso', 'two_factor_enabled',
                 'total_consultas', 'total_tokens', 'total_custo_brl', // <--- Campos vitais
-                'docx_skip_confirmation'
+                'docx_skip_confirmation', 'avatar_url'
             ]
         });
     }
