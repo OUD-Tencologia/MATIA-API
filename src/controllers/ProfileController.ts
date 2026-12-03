@@ -20,6 +20,16 @@ export class ProfileController {
   /**
    * 📝 ATUALIZAR PERFIL LOGADO
    */
+  /** PATCH /api/profile/me/document-preferences — spec 001 */
+  static async atualizarPreferenciasDocumento(
+    request: FastifyRequest<{ Body: { skip_confirmation: boolean } }>,
+    reply: FastifyReply
+  ) {
+    const { id } = request.user as { id: string };
+    const data = await ProfileService.atualizarPreferenciasDocumento(id, request.body.skip_confirmation);
+    return reply.send({ success: true, data });
+  }
+
   static async atualizarSelf(request: FastifyRequest, reply: FastifyReply) {
     try {
       const { id, role, empresa_id } = request.user as { id: string; role: string; empresa_id: string | null };

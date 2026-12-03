@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify'
 import Conversation from '../models/conversation.js'
 import Messages from '../models/messages.js'
+import { ConversationService } from '../services/ConversationService.js'
 import LLMService from '../services/llmService.js'
 import type { ChatMessage } from '../services/llmService.js'
 import {
@@ -509,13 +510,8 @@ export const deleteConversation = async (request: FastifyRequest) => {
       throw new DocumentNotFoundError(id)
     }
 
-    // Deletar mensagens associadas (CASCADE deve fazer isso automaticamente, mas vamos garantir)
-    await Messages.destroy({
-      where: { conversations_id: id },
-    })
-
-    // Deletar conversa
-    await conversation.destroy()
+    // Mensagens, documentos gerados e arquivos: caminho único no ConversationService
+    await ConversationService.delete(id)
 
     // Invalidar cache do histórico e da lista de conversas
     await cacheService.invalidatePrefix(`chat:history:${id}`)

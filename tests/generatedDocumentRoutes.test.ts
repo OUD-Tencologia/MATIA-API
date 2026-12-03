@@ -1,0 +1,247 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../src/services/Minioservice.js', async () => (await import('./helpers/minioMock.js')).minioModuleMock)
+
+import type { FastifyInstance } from 'fastify'
+import sequelize from './helpers/registerAllModels.js'
+import { buildTestApp, createActors, type Actors } from './helpers/authTokens.js'
+import { minioStore } from './helpers/minioMock.js'
+import { inspectDocx } from './helpers/docxInspect.js'
+import generatedDocumentRoutes from '../src/routes/generatedDocumentRoutes.js'
+import Conversation from '../src/models/conversation.js'
+import Messages from '../src/models/messages.js'
+import DocumentTemplate from '../src/models/DocumentTemplate.js'
+import UserSignature from '../src/models/UserSignature.js'
+import GeneratedDocument from '../src/models/GeneratedDocument.js'
+
+const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'docx')
+
+const PECA = [
+  '# CONTESTAÇÃO',
+  '',
+  'EXCELENTÍSSIMO SENHOR DOUTOR JUIZ DE DIREITO',
+  '',
+  'Processo nº 0001234-56.2024.8.26.0100',
+  '',
+  'Texto da defesa.',
+  '',
+  'Nestes termos, pede deferimento.',
+  '',
+  'Local, data.',
+  '',
+  '[Nome do Advogado]',
+].join('\n')
+
+async function conversa(userId: string, mensagens: Array<{ role: 'user' | 'assistant'; content: string; metadata?: object }>) {
+  const c = await Conversation.create({ user_id: userId, title: 'Conversa', is_favorite: false } as any)
+  const id = c.get('id') as string
+  const base = Date.now() - 100_000
+  const criadas: string[] = []
+  for (const [i, m] of mensagens.entries()) {
+    const msg = await Messages.create({ conversations_id: id, ...m, created_at: new Date(base + i * 1000) } as any)
+    criadas.push(msg.get('id') as string)
+  }
+  return { id, mensagens: criadas }
+}
+
+describe('Rotas /api/generated-documents', () => {
+  let app: FastifyInstance
+  let a: Actors
+  let conversaA: { id: string; mensagens: string[] }
+  let conversaVaziaA: { id: string }
+  let conversaB: { id: string }
+  let templateB: string
+
+  beforeAll(async () => {
+    await sequelize.sync({ force: true })
+    app = await buildTestApp(generatedDocumentRoutes, '/gd')
+    a = await createActors(app)
+
+    conversaA = await conversa(a.userA.id, [
+      { role: 'user', content: 'Gere uma contestação para o processo 0001234-56.2024.8.26.0100' },
+      { role: 'assistant', content: PECA, metadata: { legal_doc_type: 'contestacao' } },
+      { role: 'user', content: 'Qual o prazo?' },
+      { role: 'assistant', content: 'O prazo é de 15 dias úteis.' },
+      { role: 'user', content: 'gera em word' },
+      { role: 'assistant', content: 'Preparei o documento...', metadata: { kind: 'docx_offer' } },
+    ])
+    conversaVaziaA = await conversa(a.userA.id, [{ role: 'user', content: 'oi' }])
+    conversaB = await conversa(a.userB.id, [{ role: 'assistant', content: PECA }])
+    const t = await DocumentTemplate.create({
+      owner_id: a.userB.id,
+      name: 'Timbrado B',
+      source: 'upload',
+      storage_key: `users/${a.userB.id}/templates/x.docx`,
+      file_size: 10,
+    })
+    templateB = t.get('id') as string
+  })
+
+  afterAll(async () => {
+    await app.close()
+    await sequelize.close()
+  })
+
+  describe('GET /suggestion', () => {
+    it('seleciona a última peça (ignora a resposta curta da oferta) e sugere o título', async () => {
+      const res = await app.inject({ method: 'GET', url: `/gd/suggestion?conversation_id=${conversaA.id}`, headers: a.userA.auth })
+      expect(res.statusCode).toBe(200)
+      const d = res.json().data
+      expect(d.selected_message_id).toBe(conversaA.mensagens[1])
+      expect(d.suggested_title).toBe('Contestação – Processo 0001234-56.2024.8.26.0100')
+      expect(d.candidates).toHaveLength(2)
+      expect(d.candidates[0].excerpt.length).toBeLessThanOrEqual(200)
+      expect(d).toMatchObject({ templates: [], default_template_id: null, has_signature: false, skip_confirmation: false })
+    })
+
+    it('message_id escolhe outra resposta', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/gd/suggestion?conversation_id=${conversaA.id}&message_id=${conversaA.mensagens[3]}`,
+        headers: a.userA.auth,
+      })
+      expect(res.json().data.selected_message_id).toBe(conversaA.mensagens[3])
+    })
+
+    it('conversa sem resposta da IA → 422 NO_DOCUMENT_CONTENT', async () => {
+      const res = await app.inject({ method: 'GET', url: `/gd/suggestion?conversation_id=${conversaVaziaA.id}`, headers: a.userA.auth })
+      expect(res.statusCode).toBe(422)
+      expect(res.json().error.code).toBe('NO_DOCUMENT_CONTENT')
+    })
+
+    it('conversa de outro usuário → 404', async () => {
+      const res = await app.inject({ method: 'GET', url: `/gd/suggestion?conversation_id=${conversaB.id}`, headers: a.userA.auth })
+      expect(res.statusCode).toBe(404)
+    })
+
+    it('sem token → 401', async () => {
+      const res = await app.inject({ method: 'GET', url: `/gd/suggestion?conversation_id=${conversaA.id}` })
+      expect(res.statusCode).toBe(401)
+    })
+  })
+
+  describe('POST /', () => {
+    it('gera o DOCX no Modelo MATIA, salva no MinIO do dono e devolve a URL', async () => {
+      const res = await app.inject({ method: 'POST', url: '/gd', headers: a.userA.auth, payload: { conversation_id: conversaA.id } })
+      expect(res.statusCode).toBe(201)
+      const { document, download_url } = res.json().data
+      expect(document).toMatchObject({
+        title: 'Contestação – Processo 0001234-56.2024.8.26.0100',
+        filename: 'contestacao-processo-0001234-56-2024-8-26-0100.docx',
+        legal_doc_type: 'contestacao',
+        template_id: null,
+        template_name_snapshot: 'Modelo MATIA',
+        included_signature: false,
+        conversation_id: conversaA.id,
+        source_message_id: conversaA.mensagens[1],
+      })
+      expect(download_url).toContain(`users/${a.userA.id}/generated/${document.id}.docx`)
+      const arquivo = minioStore.get(`users/${a.userA.id}/generated/${document.id}.docx`)!
+      expect(arquivo.buffer.length).toBe(document.file_size)
+      const docx = inspectDocx(arquivo.buffer)
+      expect(docx.text).toContain('Contestação – Processo 0001234-56.2024.8.26.0100')
+      expect(docx.text).not.toContain('[Nome do Advogado]')
+    })
+
+    it('título editado vira o título e o nome do arquivo', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/gd',
+        headers: a.userA.auth,
+        payload: { conversation_id: conversaA.id, title: '  Defesa do Sr. José  ' },
+      })
+      expect(res.json().data.document).toMatchObject({ title: 'Defesa do Sr. José', filename: 'defesa-do-sr-jose.docx' })
+    })
+
+    it('usa o template padrão do usuário e inclui a assinatura cadastrada', async () => {
+      const key = `users/${a.userA.id}/templates/padrao.docx`
+      minioStore.set(key, { buffer: readFileSync(path.join(fixtures, 'letterhead.docx')), contentType: 'x' })
+      await DocumentTemplate.create({ owner_id: a.userA.id, name: 'Silva Advocacia', source: 'upload', storage_key: key, file_size: 1, is_default: true })
+      await UserSignature.create({
+        owner_id: a.userA.id,
+        display_name: 'Ana Souza',
+        qualification: 'Advogada',
+        oab_number: '215876',
+        oab_uf: 'sp',
+        city: 'Florianópolis',
+      })
+
+      const res = await app.inject({ method: 'POST', url: '/gd', headers: a.userA.auth, payload: { conversation_id: conversaA.id } })
+      const { document } = res.json().data
+      expect(document.template_name_snapshot).toBe('Silva Advocacia')
+      expect(document.included_signature).toBe(true)
+      const docx = inspectDocx(minioStore.get(`users/${a.userA.id}/generated/${document.id}.docx`)!.buffer)
+      expect(docx.text).toContain('Ana Souza')
+      expect(docx.text).toContain('Advogada - OAB nº 215876/SP')
+      expect(docx.text).toMatch(/Florianópolis, \d{1,2} de \w+ de \d{4}\./)
+      expect(docx.text).not.toContain('TEXTO DE EXEMPLO DO TIMBRADO') // corpo antigo do timbrado sai
+      expect(docx.files.some((f) => f.startsWith('word/header'))).toBe(true) // cabeçalho fica
+
+      // template_id: null força o Modelo MATIA; include_signature: false tira a assinatura
+      const semNada = await app.inject({
+        method: 'POST',
+        url: '/gd',
+        headers: a.userA.auth,
+        payload: { conversation_id: conversaA.id, template_id: null, include_signature: false },
+      })
+      expect(semNada.json().data.document).toMatchObject({ template_name_snapshot: 'Modelo MATIA', included_signature: false })
+    })
+
+    it('template de outro usuário → 404, sem cair no padrão', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/gd',
+        headers: a.userA.auth,
+        payload: { conversation_id: conversaA.id, template_id: templateB },
+      })
+      expect(res.statusCode).toBe(404)
+    })
+
+    it('conversa de outro usuário → 404; conversa sem resposta → 422', async () => {
+      expect((await app.inject({ method: 'POST', url: '/gd', headers: a.userA.auth, payload: { conversation_id: conversaB.id } })).statusCode).toBe(404)
+      expect((await app.inject({ method: 'POST', url: '/gd', headers: a.userA.auth, payload: { conversation_id: conversaVaziaA.id } })).statusCode).toBe(422)
+    })
+
+    it('empresa suspensa → 403', async () => {
+      const c = await conversa(a.suspended.id, [{ role: 'assistant', content: PECA }])
+      const res = await app.inject({ method: 'POST', url: '/gd', headers: a.suspended.auth, payload: { conversation_id: c.id } })
+      expect(res.statusCode).toBe(403)
+      expect(res.json().error.code).toBe('COMPANY_SUSPENDED')
+    })
+
+    it('valida o corpo (conversation_id obrigatório e UUID)', async () => {
+      expect((await app.inject({ method: 'POST', url: '/gd', headers: a.userA.auth, payload: {} })).statusCode).toBe(400)
+      expect((await app.inject({ method: 'POST', url: '/gd', headers: a.userA.auth, payload: { conversation_id: 'x' } })).statusCode).toBe(400)
+    })
+  })
+
+  describe('GET /:id/download-url', () => {
+    it('dono recebe URL nova com o nome do arquivo; outro usuário → 404', async () => {
+      const doc = await GeneratedDocument.findOne({ where: { owner_id: a.userA.id } })
+      const id = doc!.get('id') as string
+      const res = await app.inject({ method: 'GET', url: `/gd/${id}/download-url`, headers: a.userA.auth })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().data.url).toContain(`name=${encodeURIComponent(doc!.get('filename') as string)}`)
+      expect(res.json().data.expires_at).toBeTruthy()
+      expect((await app.inject({ method: 'GET', url: `/gd/${id}/download-url`, headers: a.userB.auth })).statusCode).toBe(404)
+    })
+  })
+
+  it('rate limit: 20 gerações por minuto por usuário', async () => {
+    const c = await conversa(a.superAdmin.id, [{ role: 'assistant', content: 'Texto curto.' }])
+    const status: number[] = []
+    for (let i = 0; i < 21; i++) {
+      const res = await app.inject({ method: 'POST', url: '/gd', headers: a.superAdmin.auth, payload: { conversation_id: c.id } })
+      status.push(res.statusCode)
+    }
+    expect(status.slice(0, 20).every((s) => s === 201)).toBe(true)
+    expect(status[20]).toBe(429)
+    expect(status.includes(500)).toBe(false)
+    // outro usuário não é afetado pelo limite do primeiro
+    const outro = await app.inject({ method: 'GET', url: `/gd/suggestion?conversation_id=${c.id}`, headers: a.userB.auth })
+    expect(outro.statusCode).toBe(404)
+  })
+})

@@ -164,7 +164,8 @@ export class UserRepository {
                 'id', 'nome', 'email', 'role', 'cpf', 'telefone',
                 'data_nascimento', 'area_juridica', 'status',
                 'creation_time', 'ultimo_acesso', 'two_factor_enabled',
-                'total_consultas', 'total_tokens', 'total_custo_brl' // <--- Campos vitais
+                'total_consultas', 'total_tokens', 'total_custo_brl', // <--- Campos vitais
+                'docx_skip_confirmation'
             ]
         });
     }
@@ -185,5 +186,16 @@ export class UserRepository {
         );
         // Atualiza a data de último acesso simultaneamente
         await this.updateLastAccess(id);
+    }
+
+    // Spec 001: preferência "não perguntar novamente" ao gerar Word
+    static async getDocxSkipConfirmation(id: string): Promise<boolean> {
+        const perfil = await Profile.findOne({ where: { id }, attributes: ['docx_skip_confirmation'] })
+        return !!perfil?.get('docx_skip_confirmation')
+    }
+
+    static async setDocxSkipConfirmation(id: string, valor: boolean): Promise<boolean> {
+        const [linhas] = await Profile.update({ docx_skip_confirmation: valor }, { where: { id } })
+        return linhas > 0
     }
 }

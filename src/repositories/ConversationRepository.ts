@@ -109,4 +109,40 @@ export class ConversationRepository {
         })
         return rows.map(r => r.toJSON()).reverse()
     }
+
+    // ─────────────────────────────────────────────
+    // Spec 001: escolha da resposta que vira documento
+    // ─────────────────────────────────────────────
+
+    /** Conversa do usuário, ou null (não revela se existe para outro dono). */
+    static async findOwned(conversationId: string, userId: string) {
+        return await Conversation.findOne({ where: { id: conversationId, user_id: userId } })
+    }
+
+    /** Respostas da IA com conteúdo, mais recentes primeiro (ignora as mensagens curtas de oferta de Word). */
+    static async findAssistantMessages(conversationId: string, limit: number) {
+        const rows = await Messages.findAll({
+            where: { conversations_id: conversationId, role: 'assistant' },
+            order: [['created_at', 'DESC']],
+            limit: limit * 3,
+        })
+        return rows
+            .map(r => r.toJSON() as any)
+            .filter(m => String(m.content ?? '').trim() && m.metadata?.kind !== 'docx_offer')
+            .slice(0, limit)
+    }
+
+    static async findMessageInConversation(messageId: string, conversationId: string) {
+        const row = await Messages.findOne({ where: { id: messageId, conversations_id: conversationId } })
+        return row ? (row.toJSON() as any) : null
+    }
+
+    /** Pergunta do usuário imediatamente anterior a uma resposta (para sugerir o título). */
+    static async findQuestionBefore(conversationId: string, before: Date) {
+        const row = await Messages.findOne({
+            where: { conversations_id: conversationId, role: 'user', created_at: { [Op.lte]: before } },
+            order: [['created_at', 'DESC']],
+        })
+        return row ? String(row.get('content') ?? '') : null
+    }
 }

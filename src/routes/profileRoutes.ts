@@ -38,6 +38,25 @@ const profileRoutes = async (fastify: FastifyInstance) => {
         ProfileController.atualizarSelf // O novo método que criamos no Controller
     )
 
+    // Spec 001: "não perguntar novamente" ao gerar Word
+    fastify.patch(
+        '/me/document-preferences',
+        {
+            schema: {
+                tags: ['Profile'],
+                summary: 'Preferências de geração de documentos (ex.: gerar o Word sem confirmação)',
+                body: {
+                    type: 'object',
+                    required: ['skip_confirmation'],
+                    properties: { skip_confirmation: { type: 'boolean' } },
+                    additionalProperties: false,
+                },
+            },
+            preHandler: [fastify.authenticate],
+        },
+        ProfileController.atualizarPreferenciasDocumento as any
+    )
+
     // Foto de perfil do usuário logado
     fastify.post(
         '/me/avatar',

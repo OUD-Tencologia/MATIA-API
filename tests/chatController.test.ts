@@ -15,6 +15,7 @@ import {
   deleteConversation,
 } from '../src/controllers/chatController.js'
 import sequelize from '../src/db.js'
+import GeneratedDocument from '../src/models/GeneratedDocument.js'
 import Conversation from '../src/models/conversation.js'
 import Messages from '../src/models/messages.js'
 import Profile from '../src/models/profile.js' // ✅ IMPORTANTE: Importar Profile para que seja sincronizado
@@ -59,6 +60,8 @@ describe('ChatController', () => {
     await Profile.sync({ force: true })
     await Conversation.sync({ force: true })
     await Messages.sync({ force: true })
+    // A exclusão de conversa também remove os documentos Word gerados (spec 001)
+    await GeneratedDocument.sync({ force: true })
 
     const profileReq = {
       body: {

@@ -44,6 +44,7 @@ import { helmetPlugin } from './plugins/helmet.js'
 import { cachePlugin } from './plugins/cachePlugin.js'
 import { setupAssociations } from "./models/setupAssociations.js";
 import llmConfigRoutes from "./routes/llmConfigRoutes.js";
+import generatedDocumentRoutes from './routes/generatedDocumentRoutes.js'
 
 
 const fastify: FastifyInstance = Fastify({
@@ -213,6 +214,7 @@ await fastify.register(documentsAnalysesRoutes, { prefix: '/api/documents_analys
 await fastify.register(activityLogsRoutes, { prefix: '/api/activity_logs' })
 await fastify.register(userActivityLogsRoutes, { prefix: '/api/user_activity_log' })
 await fastify.register(userRoleRoutes, { prefix: '/api/user_roles' })
+await fastify.register(generatedDocumentRoutes, { prefix: '/api/generated-documents' })
 
 await fastify.register(swaggerUi, {
   routePrefix: '/docs',

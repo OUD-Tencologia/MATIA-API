@@ -96,6 +96,12 @@ function normalizeError(error: Error | AppError | FastifyError): AppError {
     return handleFastifyError(error as FastifyError)
   }
 
+  // @fastify/rate-limit lança o objeto do errorResponseBuilder ({ error: { statusCode: 429 } })
+  const limite = error as { statusCode?: number; error?: { statusCode?: number; message?: string } }
+  if (limite.statusCode === 429 || limite.error?.statusCode === 429) {
+    return new TooManyRequestsError(limite.error?.message)
+  }
+
   return new InternalServerError(
     isDevelopment ? error.message : 'Erro interno do servidor',
     {

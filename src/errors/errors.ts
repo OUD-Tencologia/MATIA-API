@@ -306,3 +306,10 @@ export class CompanySuspendedError extends AppError {
     super(403, ErrorCodes.COMPANY_SUSPENDED, message)
   }
 }
+
+/** O RAG recusou o pedido com uma explicação para o usuário (HTTP 422 do /ask). */
+export class RagRequestRejectedError extends AppError {
+  constructor(message: string) {
+    super(422, ErrorCodes.RAG_REQUEST_REJECTED, message)
+  }
+}

@@ -10,6 +10,7 @@ import {
 import Fastify from 'fastify'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import sequelize from '../src/db.js'
+import GeneratedDocument from '../src/models/GeneratedDocument.js'
 import chatRoutes from '../src/routes/chatRoutes.js'
 import Conversation from '../src/models/conversation.js'
 import Messages from '../src/models/messages.js'
@@ -56,6 +57,8 @@ describe('ChatRoutes - Integration Tests', () => {
     await Profile.sync({ force: true })
     await Conversation.sync({ force: true })
     await Messages.sync({ force: true })
+    // A exclusão de conversa também remove os documentos Word gerados (spec 001)
+    await GeneratedDocument.sync({ force: true })
 
     // Configurar Fastify app
     app = Fastify()

@@ -56,6 +56,8 @@ export const ErrorCodes = {
   FILE_TOO_LARGE: 'FILE_TOO_LARGE',
   UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
   COMPANY_SUSPENDED: 'COMPANY_SUSPENDED',
+  /** O RAG recusou o pedido (ex.: tipo de documento ainda não suportado) — mensagem do RAG vai ao usuário */
+  RAG_REQUEST_REJECTED: 'RAG_REQUEST_REJECTED',
 } as const
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes]

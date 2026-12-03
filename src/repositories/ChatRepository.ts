@@ -25,9 +25,6 @@ export class ChatRepository {
                     last_message_at: new Date()
                 }, { transaction: transacao, returning: true }); // 👈 Adicionamos returning: true aqui
 
-                // 🔍 Log de segurança para vermos exatamente o que o Sequelize retornou
-                console.log('[DEBUG] Nova conversa criada:', novaConversa.toJSON());
-
                 // 👈 Pegando o ID de forma mais segura para evitar o notNull Violation
                 activeConversationId = novaConversa.getDataValue('id') || novaConversa.id;
 
@@ -65,7 +62,15 @@ export class ChatRepository {
         conversationId: string,
         content: string,
         iaModel: string,
-        extra: { sources?: unknown[]; pdf_object?: string | null; interaction_id?: string } = {}
+        extra: {
+            sources?: unknown[];
+            pdf_object?: string | null;
+            interaction_id?: string;
+            /** Spec 001: tipo de peça da resposta (contestacao, peticao_inicial...) */
+            legal_doc_type?: string | null;
+            /** Spec 001: 'docx_offer' = resposta curta a um pedido só de Word */
+            kind?: 'docx_offer';
+        } = {}
     ) {
         // Guardamos qual IA gerou a resposta, as fontes e o PDF (para reabrir a conversa completa)
         return await Messages.create({

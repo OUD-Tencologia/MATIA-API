@@ -1,6 +1,9 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { ChatService } from '../services/ChatService.js';
 import type { AskQuestionDTO } from "../dtos/ChatDTO.js";
+import { Logger } from '../utils/logger.js';
+
+const log = new Logger();
 
 // Tipagem para o usuário que vem do seu middleware JWT
 interface JwtUser {
@@ -35,11 +38,11 @@ export class ChatMatiaController {
             return reply.status(200).send(response);
 
         } catch (error: any) {
-            console.error('[ChatMatiaController] Erro na rota:', error.message);
-
             const statusCode = error.statusCode || 500;
+            if (statusCode >= 500) log.error('[ChatMatiaController] Erro na rota', error);
             return reply.status(statusCode).send({
-                error: error.message || 'Erro interno ao processar a pergunta com a Inteligência Artificial.'
+                error: error.message || 'Erro interno ao processar a pergunta com a Inteligência Artificial.',
+                code: error.code
             });
         }
     }

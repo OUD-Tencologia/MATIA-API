@@ -36,4 +36,6 @@ export interface UserResponseDTO extends Omit<CreateUserDTO, 'profile_password'>
     total_tokens: number;
     total_custo_brl: number;
     two_factor_enabled: boolean;
+    /** Spec 001: gerar o Word direto, sem a janela de confirmação */
+    docx_skip_confirmation: boolean;
 }

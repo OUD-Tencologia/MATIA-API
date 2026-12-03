@@ -27,6 +27,12 @@ export interface ChatResponseDTO {
     validation_status?: string;
     pdf_url?: string | null;
 
+    // Spec 001 (contracts/api.md §6)
+    /** id da resposta do assistente salva */
+    message_id?: string;
+    legal_doc_type?: string | null;
+    document_offer?: DocumentOfferDTO | null;
+
 
     usage?: {
         llm: {
@@ -49,4 +55,14 @@ export interface ChatResponseDTO {
             usd_brl: number;
         };
     };
+}
+
+/** Oferta de Word na resposta do chat (spec 001). */
+export interface DocumentOfferDTO {
+    requested: true;
+    /** null → não há peça na conversa */
+    source_message_id: string | null;
+    /** presente quando o usuário marcou "não perguntar novamente" */
+    document?: unknown;
+    download_url?: string;
 }

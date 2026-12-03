@@ -29,7 +29,8 @@ export class ProfileService {
             total_consultas: data.total_consultas || 0,
             total_tokens: Number(data.total_tokens) || 0, // Garante que BigInt vire Number para o JSON
             total_custo_brl: Number(data.total_custo_brl) || 0,
-            two_factor_enabled: !!data.two_factor_enabled
+            two_factor_enabled: !!data.two_factor_enabled,
+            docx_skip_confirmation: !!data.docx_skip_confirmation
         };
     }
 
@@ -104,5 +105,12 @@ export class ProfileService {
         if (!usuario) throw new UserNotFoundError();
 
         return this.mapToResponseDTO(usuario);
+    }
+
+    /** Spec 001: preferência "não perguntar novamente" ao gerar Word (PATCH /me/document-preferences). */
+    static async atualizarPreferenciasDocumento(userId: string, skipConfirmation: boolean): Promise<{ skip_confirmation: boolean }> {
+        const ok = await UserRepository.setDocxSkipConfirmation(userId, skipConfirmation);
+        if (!ok) throw new UserNotFoundError();
+        return { skip_confirmation: skipConfirmation };
     }
 }

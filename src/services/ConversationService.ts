@@ -1,5 +1,8 @@
 import { ConversationRepository } from '../repositories/ConversationRepository.js'
 import { MinioService } from './Minioservice.js'
+import { GeneratedDocumentService } from './GeneratedDocumentService.js'
+import Conversation from '../models/conversation.js'
+import Messages from '../models/messages.js'
 import { DocumentNotFoundError, InternalServerError } from '../errors/errors.js'
 
 export class ConversationService {
@@ -30,9 +33,18 @@ export class ConversationService {
         return updated?.toJSON()
     }
 
+    /**
+     * Exclui a conversa com as mensagens e os documentos gerados (registros + arquivos no MinIO).
+     * Caminho único usado por DELETE /api/conversations/:id e DELETE /api/chat/conversation/:id.
+     * O chamador já validou o dono.
+     */
     static async delete(id: string) {
-        const deleted = await ConversationRepository.delete(id)
-        if (deleted === 0) throw new DocumentNotFoundError()
+        const conversa = await Conversation.findByPk(id)
+        if (!conversa) throw new DocumentNotFoundError()
+        await GeneratedDocumentService.removeAllForConversation(id)
+        // As FKs têm CASCADE no Postgres; aqui garante também onde não há (SQLite dos testes)
+        await Messages.destroy({ where: { conversations_id: id } })
+        await conversa.destroy()
         return true
     }
 
@@ -68,15 +80,19 @@ export class ConversationService {
 
             if (!result) throw new DocumentNotFoundError()
 
+            // Documentos Word gerados a partir de cada resposta (spec 001)
+            const documentos = await GeneratedDocumentService.listByMessage(conversationId, userId)
+
             // URLs de PDF expiram: gera uma nova a partir do objeto salvo na mensagem
             const messages = await Promise.all(
                 result.messages.map(async (m: any) => {
+                    const comDocs = { ...m, documents: documentos.get(m.id) ?? [] }
                     const pdfObject = m.metadata?.pdf_object
-                    if (!pdfObject) return m
+                    if (!pdfObject) return comDocs
                     try {
-                        return { ...m, pdf_url: await MinioService.gerarUrlTemporaria(pdfObject, 3600) }
+                        return { ...comDocs, pdf_url: await MinioService.gerarUrlTemporaria(pdfObject, 3600) }
                     } catch {
-                        return m
+                        return comDocs
                     }
                 })
             )
