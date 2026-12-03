@@ -135,3 +135,46 @@ describe('TemplateComposer com o Modelo MATIA', () => {
     )
   })
 })
+
+describe('TemplateComposer com timbrados enviados (US2)', () => {
+  const compor = (template: Buffer) => assembleDocument({ template, title: 'Contestação', markdown: PECA, closing: { city: 'Cuiabá', ...HOJE } })
+
+  it('letterhead: cabeçalho e rodapé preservados, texto antigo do corpo removido', async () => {
+    const d = inspectDocx(await compor(fixture('letterhead.docx')))
+    expect(d.files.some((f) => /^word\/header\d*\.xml$/.test(f))).toBe(true)
+    expect(d.read(d.files.find((f) => /^word\/header\d*\.xml$/.test(f))!)).toContain('SILVA ADVOCACIA')
+    expect(d.text).not.toContain('TEXTO DE EXEMPLO DO TIMBRADO')
+    expect(d.text).toContain('DOS FATOS')
+    // usa o rodapé do timbrado, sem criar o "Página X de Y"
+    expect(d.files.some((f) => f.includes('footerMatia'))).toBe(false)
+  })
+
+  it('marcador {@conteudo} quebrado em runs: a peça entra no lugar dele, entre o texto fixo', async () => {
+    const d = inspectDocx(await compor(fixture('letterhead-marker.docx')))
+    expect(d.text).not.toContain('{@')
+    const [antes, peca, depois] = ['ANTES DO CONTEUDO', 'DOS FATOS', 'DEPOIS DO CONTEUDO'].map((t) => d.text.indexOf(t))
+    expect(antes).toBeGreaterThanOrEqual(0)
+    expect(antes).toBeLessThan(peca!)
+    expect(peca).toBeLessThan(depois!)
+  })
+
+  it('faixa lateral: a imagem ancorada no cabeçalho e as relações continuam', async () => {
+    const d = inspectDocx(await compor(fixture('side-band.docx')))
+    const header = d.files.find((f) => /^word\/header\d*\.xml$/.test(f))!
+    expect(d.read(header)).toContain('<wp:anchor')
+    expect(d.files.some((f) => f.startsWith('word/media/'))).toBe(true)
+    expect(d.text).not.toContain('corpo antigo')
+  })
+
+  it('largura da tabela acompanha a área útil do template', async () => {
+    const d = inspectDocx(await compor(fixture('side-band.docx')))
+    expect(d.document).not.toContain('__MATIA_TW_')
+    const sect = d.document.slice(d.document.lastIndexOf('<w:sectPr'))
+    const pg = Number(sect.match(/w:w="(\d+)"/)![1])
+    const esq = Number(sect.match(/w:left="(\d+)"/)![1])
+    const dir = Number(sect.match(/w:right="(\d+)"/)![1])
+    const tblW = Number(d.document.match(/<w:tblW w:w="(\d+)"/)![1])
+    expect(tblW).toBeLessThanOrEqual(pg - esq - dir)
+    expect(tblW).toBeGreaterThan((pg - esq - dir) * 0.95)
+  })
+})

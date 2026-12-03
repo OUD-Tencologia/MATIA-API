@@ -16,7 +16,7 @@
 import { randomUUID } from 'node:crypto'
 import Docxtemplater from 'docxtemplater'
 import PizZip from 'pizzip'
-import { escapeXml, numPlaceholder } from './MarkdownToOoxml.js'
+import { DEFAULT_TEXT_WIDTH, escapeXml, numPlaceholder, resolveWidths } from './MarkdownToOoxml.js'
 import { buildNumbering, mergeStyles, type ListDefinition } from './OoxmlStyles.js'
 
 const NS = {
@@ -206,6 +206,16 @@ function localizarBody(doc: string): BodyParts {
   return { inicio, fim, sectPr }
 }
 
+/** Área útil em twips (largura da página − margens esquerda e direita) do sectPr do template. */
+export function larguraUtil(sectPr: string | null): number {
+  if (!sectPr) return DEFAULT_TEXT_WIDTH
+  const pg = Number(sectPr.match(/<w:pgSz\b[^>]*\bw:w="(\d+)"/)?.[1])
+  const esq = Number(sectPr.match(/<w:pgMar\b[^>]*\bw:left="(-?\d+)"/)?.[1] ?? 0)
+  const dir = Number(sectPr.match(/<w:pgMar\b[^>]*\bw:right="(-?\d+)"/)?.[1] ?? 0)
+  const util = pg - esq - dir
+  return pg && util > 1000 ? util : DEFAULT_TEXT_WIDTH
+}
+
 function garantirFooterReference(sectPr: string, footerRelId: string | null): string {
   if (!footerRelId || /<w:footerReference\b[^>]*w:type="default"/.test(sectPr)) return sectPr
   const ref = `<w:footerReference w:type="default" r:id="${footerRelId}"/>`
@@ -229,7 +239,7 @@ export function hasContentMarker(template: Buffer): boolean {
   }
 }
 
-function mainDocumentPath(zip: PizZip): string {
+export function mainDocumentPath(zip: PizZip): string {
   const rels = new Rels(zip, '_rels/.rels')
   const main = rels.find(REL.officeDocument)
   return main ? resolverAlvo('', main.target) : 'word/document.xml'
@@ -273,6 +283,9 @@ export class TemplateComposer {
         corpo = corpo.split(numPlaceholder(i)).join(String(id))
       })
     }
+
+    // Larguras das tabelas: fração da área útil do template (página − margens)
+    corpo = resolveWidths(corpo, larguraUtil(localizarBody(docXmlOriginal).sectPr))
 
     // 3. Imagens (ex.: assinatura)
     for (const img of input.images ?? []) {

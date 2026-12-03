@@ -13,7 +13,21 @@ import { Lexer, type Token, type Tokens } from 'marked'
 import { MATIA_STYLE_IDS as S, type ListDefinition } from './OoxmlStyles.js'
 
 /** Largura útil de uma página A4 com margens 3 cm + 2 cm, em twips. */
-const LARGURA_UTIL = 9070
+/** Área útil padrão (A4, margens ABNT), usada quando o XML não passa pelo compositor. */
+export const DEFAULT_TEXT_WIDTH = 9071
+
+/**
+ * Largura relativa à área útil do template, em milésimos. O TemplateComposer troca pelo valor em
+ * twips calculado a partir do sectPr do template (margens maiores, ex.: faixa lateral).
+ */
+export function widthPlaceholder(permil: number): string {
+  return `__MATIA_TW_${Math.round(permil)}__`
+}
+
+/** Troca os marcadores de largura pela fração da área útil informada. */
+export function resolveWidths(xml: string, textWidth: number): string {
+  return xml.replace(/__MATIA_TW_(\d+)__/g, (_m, p: string) => String(Math.floor((textWidth * Number(p)) / 1000)))
+}
 
 interface RunFormat {
   bold?: boolean
@@ -188,7 +202,8 @@ export class MarkdownToOoxml {
 
   private table(t: Tokens.Table): string {
     const colunas = Math.max(1, t.header.length)
-    const largura = Math.floor(LARGURA_UTIL / colunas)
+    const largura = widthPlaceholder(1000 / colunas)
+    const larguraTotal = widthPlaceholder(Math.floor(1000 / colunas) * colunas)
     const celula = (cell: Tokens.TableCell, header: boolean, align: string | null) => {
       const jc = align === 'center' ? 'center' : align === 'right' ? 'right' : null
       const runs = this.inline(cell.tokens, header ? { bold: true } : {})
@@ -209,7 +224,7 @@ export class MarkdownToOoxml {
     const grid = Array.from({ length: colunas }, () => `<w:gridCol w:w="${largura}"/>`).join('')
     return (
       '<w:tbl>' +
-      `<w:tblPr><w:tblStyle w:val="${S.table}"/><w:tblW w:w="${largura * colunas}" w:type="dxa"/>` +
+      `<w:tblPr><w:tblStyle w:val="${S.table}"/><w:tblW w:w="${larguraTotal}" w:type="dxa"/>` +
       '<w:tblBorders>' +
       ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
         .map((b) => `<w:${b} w:val="single" w:sz="4" w:space="0" w:color="808080"/>`)
