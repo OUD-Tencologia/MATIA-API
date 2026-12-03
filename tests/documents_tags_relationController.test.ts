@@ -10,6 +10,9 @@ import { createProfile } from './helpers/createTestProfile.js'
 import { createDocuments } from '../src/controllers/documentsController.js'
 import { createDocumentsTags } from '../src/controllers/documents_tagsController.js'
 
+/** Dono das requisições (o perfil criado no primeiro teste). */
+let DONO = ''
+
 describe('DocumentsTagRelation', async () => {
   let documentsTagsRelationID: string
   let docID: string
@@ -34,13 +37,15 @@ describe('DocumentsTagRelation', async () => {
           data_nascimento: '1995-05-15',
           profile_password: 'password123',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const profileBody = await createProfile(profileReq)
 
       const profileID = profileBody.data.id
+      DONO = profileID
 
       const docReq = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {
           user_id: profileID,
           original_name: 'Nome original',
@@ -50,29 +55,31 @@ describe('DocumentsTagRelation', async () => {
           status: 'enviando',
           progress: 20,
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const docBody = await createDocuments(docReq)
 
       docID = docBody.data.id
 
       const docTagReq = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {
           name: 'nome-de-tag',
           color: 'vermelho',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const docTagBody = await createDocumentsTags(docTagReq)
 
       docTagID = docTagBody.data.id
 
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {
           tag_id: docTagID,
           document_id: docID,
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await createDocumentsTagsRelation(req)
 
@@ -86,18 +93,20 @@ describe('DocumentsTagRelation', async () => {
 
     it('Deve rejeitar caso a requisição esteja vazia', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {},
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(createDocumentsTagsRelation(req)).rejects.toThrow()
     })
 
     it('Deve rejeitar caso a requisição não contenha dados obrigatórios', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {
           document_id: 'teste-erro',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(createDocumentsTagsRelation(req)).rejects.toThrow()
     })
@@ -106,10 +115,11 @@ describe('DocumentsTagRelation', async () => {
   describe('getDocumentsTagsRelationByID', () => {
     it('Deve encontrar a relaçao com sucesso', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: documentsTagsRelationID,
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await getDocumentsTagsRelationById(req)
 
@@ -120,20 +130,22 @@ describe('DocumentsTagRelation', async () => {
 
     it('Deve retornar erro para ID inexistente', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: '00000000-0000-0000-0000-000000000000',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(getDocumentsTagsRelationById(req)).rejects.toThrow()
     })
 
     it('Deve retornar erro para ID inválido', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: 'ID inválido',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(getDocumentsTagsRelationById(req)).rejects.toThrow()
     })
@@ -142,10 +154,11 @@ describe('DocumentsTagRelation', async () => {
   describe('deleteDocumentsTagsRelation', () => {
     it('Deve deletar o log om sucesso', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: documentsTagsRelationID,
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await deleteDocumentsTagsRelation(req)
 
@@ -154,30 +167,33 @@ describe('DocumentsTagRelation', async () => {
 
     it('Deve confirmar que deletou com sucesso', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: documentsTagsRelationID,
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(getDocumentsTagsRelationById(req)).rejects.toThrow()
     })
 
     it('Deve retornar erro para ID inválido', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: 'ID inválido',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(deleteDocumentsTagsRelation(req)).rejects.toThrow()
     })
 
     it('Deve retornar erro para ID inexistente', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: '00000000-0000-0000-0000-000000000000',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(deleteDocumentsTagsRelation(req)).rejects.toThrow()
     })

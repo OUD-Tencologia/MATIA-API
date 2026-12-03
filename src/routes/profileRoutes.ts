@@ -6,6 +6,7 @@ import {
     createProfileSchema,
     profileParamsSchema,
     updateProfileSchema,
+    selfUpdateProfileSchema,
 } from '../schemas/profileSchema.js'
 import {AuthController} from "../controllers/AuthController.js";
 import { AvatarController } from '../controllers/AvatarController.js'
@@ -31,7 +32,7 @@ const profileRoutes = async (fastify: FastifyInstance) => {
             schema: {
                 tags: ['Profile'],
                 summary: 'Atualiza os dados do utilizador logado (via Token)',
-                body: updateProfileSchema.body, // Usa o schema de validação que você já tem
+                body: selfUpdateProfileSchema.body, // só dados pessoais
             },
             preHandler: [fastify.authenticate],
         },

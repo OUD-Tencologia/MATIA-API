@@ -16,8 +16,8 @@ const companyRoutes = async (fastify: FastifyInstance) => {
                 summary: 'Cria uma nova empresa e seu primeiro Administrador',
                 body: createCompanySchema.body,
             },
-            // Protegido: Apenas usuários logados (Superadmins) podem criar empresas
-          //  preHandler: [fastify.authenticate],
+            // Só o Super Administrador cria empresas
+            preHandler: [fastify.authenticate, fastify.requireSuperAdmin],
         },
         CompanyController.registrar
     )
@@ -40,7 +40,7 @@ const companyRoutes = async (fastify: FastifyInstance) => {
         {
             schema: {
                 tags: ['Company'],
-                summary: 'Lista todas as empresas',
+                summary: 'Lista as empresas (Super Admin: todas; demais: só a própria)',
             },
             preHandler: [fastify.authenticate],
         },
@@ -56,7 +56,7 @@ const companyRoutes = async (fastify: FastifyInstance) => {
                 params: companyParamsSchema.params,
                 body: updateCompanySchema.body,
             },
-            preHandler: [fastify.authenticate],
+            preHandler: [fastify.authenticate, fastify.requireSuperAdmin],
         },
         CompanyController.atualizar
     )
@@ -69,7 +69,7 @@ const companyRoutes = async (fastify: FastifyInstance) => {
                 summary: 'Deleta uma empresa pelo ID (Com Cascade para usuários)',
                 params: companyParamsSchema.params,
             },
-            preHandler: [fastify.authenticate],
+            preHandler: [fastify.authenticate, fastify.requireSuperAdmin],
         },
         CompanyController.excluir
     )

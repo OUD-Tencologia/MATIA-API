@@ -23,10 +23,7 @@ export const createProfileSchema: FastifySchema = {
         enum: ['ativo', 'inativo'],
         default: 'ativo'
       },
-      avatar_url: { type: 'string' },
-      total_consultas: { type: 'integer', default: 0 },
-      total_tokens: { type: 'integer', default: 0 },
-      total_custo_brl: { type: 'number', default: 0.0 }
+      avatar_url: { type: 'string' }
     },
     additionalProperties: false,
   },
@@ -47,9 +44,23 @@ export const updateProfileSchema: FastifySchema = {
       area_juridica: { type: 'string' },
       status: { type: 'string', enum: ['ativo', 'inativo'] },
       avatar_url: { type: 'string' },
-      total_consultas: { type: 'integer' },
-      total_tokens: { type: 'integer' },
-      total_custo_brl: { type: 'number' },
+    },
+    additionalProperties: false,
+  },
+}
+
+/** /profile/me: só dados pessoais (papel, status, senha e contadores ficam de fora). */
+export const selfUpdateProfileSchema: FastifySchema = {
+  body: {
+    type: 'object',
+    properties: {
+      nome: { type: 'string', minLength: 3 },
+      email: { type: 'string', format: 'email' },
+      cpf: { type: 'string', minLength: 11, maxLength: 14 },
+      telefone: { type: 'string' },
+      data_nascimento: { type: 'string' },
+      area_juridica: { type: 'string' },
+      avatar_url: { type: 'string' },
     },
     additionalProperties: false,
   },

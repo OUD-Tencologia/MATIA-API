@@ -43,8 +43,6 @@ describe('DocumentsTagsRelations', () => {
 
     await app.ready()
 
-    testToken = app.jwt.sign({ id: 'some-id' })
-
     const profileReq = {
       body: {
         nome: 'João Silva',
@@ -54,13 +52,15 @@ describe('DocumentsTagsRelations', () => {
         data_nascimento: '1990-01-01',
         profile_password: 'senha123',
       },
-    } as FastifyRequest
+    } as unknown as FastifyRequest
 
     const profileBody = await createProfile(profileReq)
 
     profileID = profileBody.data.id
+    testToken = app.jwt.sign({ id: profileID, role: 'USER', empresa_id: null })
 
     const docReq = {
+      user: { id: profileID, role: 'USER', empresa_id: null },
       body: {
         user_id: profileID,
         original_name: 'Nome original',
@@ -70,18 +70,19 @@ describe('DocumentsTagsRelations', () => {
         status: 'enviando',
         progress: 20,
       },
-    } as FastifyRequest
+    } as unknown as FastifyRequest
 
     const docBody = await createDocuments(docReq)
 
     docID = docBody.data.id
 
     const docTagReq = {
+      user: { id: profileID, role: 'USER', empresa_id: null },
       body: {
         name: 'nome-de-tag',
         color: 'vermelho',
       },
-    } as FastifyRequest
+    } as unknown as FastifyRequest
 
     const docTagBody = await createDocumentsTags(docTagReq)
 

@@ -2,6 +2,10 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { CompanyService } from '../services/CompanyService.js';
 import type {CreateCompanyDTO, UpdateCompanyDTO} from '../dtos/CompanyDTO.js';
 import type { CreateUserDTO } from '../dtos/UserDTO.js';
+import { NotFoundError } from '../errors/errors.js';
+
+type JwtUser = { id: string; role: string; empresa_id: string | null };
+const isSuper = (u: JwtUser) => u.role === 'SUPER-ADMIN';
 
 export class CompanyController {
 
@@ -27,14 +31,21 @@ export class CompanyController {
 
    // 🔍 LISTAR TODAS
   static async listar(request: FastifyRequest, reply: FastifyReply) {
-    const empresas = await CompanyService.listarTodas();
-    return reply.send({ success: true, data: empresas });
+    const user = request.user as JwtUser;
+    if (isSuper(user)) {
+      return reply.send({ success: true, data: await CompanyService.listarTodas() });
+    }
+    // Demais papéis só enxergam a própria empresa
+    const propria = user.empresa_id ? [await CompanyService.buscarPorId(user.empresa_id)] : [];
+    return reply.send({ success: true, data: propria });
   }
 
 
    // 🔍 BUSCAR POR ID
   static async buscar(request: FastifyRequest, reply: FastifyReply) {
     const { id } = request.params as { id: string };
+    const user = request.user as JwtUser;
+    if (!isSuper(user) && user.empresa_id !== id) throw new NotFoundError('Empresa', id);
     const empresa = await CompanyService.buscarPorId(id);
     return reply.send({ success: true, data: empresa });
   }

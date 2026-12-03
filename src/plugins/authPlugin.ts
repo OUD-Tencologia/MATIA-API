@@ -2,6 +2,12 @@ import fp from 'fastify-plugin'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import fastifyJwt from '@fastify/jwt'
 
+/** Token de sessão de verdade: tem id e papel e não é o provisório do 2FA. */
+export function isSessionToken(payload: unknown): boolean {
+  const p = payload as { id?: unknown; role?: unknown; isPreAuth?: unknown } | null
+  return !!p && typeof p.id === 'string' && typeof p.role === 'string' && !p.isPreAuth
+}
+
 declare module 'fastify' {
   interface FastifyRequest {
     jwtVerify(): Promise<any>
@@ -32,7 +38,13 @@ export default fp(async (fastify: FastifyInstance) => {
       try {
         await request.jwtVerify()
       } catch (err) {
-        reply
+        return reply
+          .code(401)
+          .send({ message: 'Acesso negado: Token inválido ou expirado.' })
+      }
+      // O token provisório do login com 2FA não é sessão: só serve para /auth/login/2fa
+      if (!isSessionToken(request.user)) {
+        return reply
           .code(401)
           .send({ message: 'Acesso negado: Token inválido ou expirado.' })
       }

@@ -9,6 +9,9 @@ import sequelize from './helpers/registerAllModels.js'
 import type { FastifyRequest } from 'fastify'
 import { createProfile } from './helpers/createTestProfile.js'
 
+/** Dono das requisições (o perfil criado no primeiro teste). */
+let DONO = ''
+
 describe('DocumentsController', () => {
   let createDocumentosID: string
 
@@ -31,13 +34,15 @@ describe('DocumentsController', () => {
           data_nascimento: '1990-01-01',
           profile_password: 'senha123',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const profileBody = await createProfile(profileReq)
 
       const profileID = profileBody.data.id
+      DONO = profileID
 
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {
           user_id: profileID,
           original_name: 'Nome original',
@@ -47,7 +52,7 @@ describe('DocumentsController', () => {
           status: 'enviando',
           progress: 20,
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await createDocuments(req)
       createDocumentosID = result.data.id
@@ -60,18 +65,20 @@ describe('DocumentsController', () => {
 
     it('deve rejeitar quando campos obrigatórios estão faltando', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {
           original_name: 'Erro',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(createDocuments(req)).rejects.toThrow()
     })
 
     it('deve rejeitar body vazio', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {},
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(createDocuments(req)).rejects.toThrow()
     })
@@ -80,10 +87,11 @@ describe('DocumentsController', () => {
   describe('getDocumentsById', () => {
     it('deve buscar o documento com sucesso', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: createDocumentosID,
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await getDocumentsById(req)
 
@@ -94,16 +102,18 @@ describe('DocumentsController', () => {
 
     it('deve retornar erro para ID inexistente', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: { id: '00000000-0000-0000-0000-000000000000' },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(getDocumentsById(req)).rejects.toThrow()
     })
 
     it('deve retornar erro para ID inválido', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: { id: 'id-invalido' },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(getDocumentsById(req)).rejects.toThrow()
     })
@@ -111,13 +121,14 @@ describe('DocumentsController', () => {
   describe('updateDocuments', () => {
     it('deve fazer o update do documento com sucesso', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: createDocumentosID,
         },
         body: {
           original_name: 'Teste de update',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await updateDocuments(req)
 
@@ -126,6 +137,7 @@ describe('DocumentsController', () => {
     })
     it('deve atualizar mais de um campo com sucesso', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: createDocumentosID,
         },
@@ -133,7 +145,7 @@ describe('DocumentsController', () => {
           original_name: 'teste de multiplos updates',
           storage_path: 'teste de multiplos updates storage',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await updateDocuments(req)
 
@@ -146,18 +158,20 @@ describe('DocumentsController', () => {
 
     it('deve retornar erro ao atualizar ID inexistente', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: { id: '00000000-0000-0000-0000-000000000000' },
         body: { nome: 'Teste' },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(updateDocuments(req)).rejects.toThrow()
     })
 
     it('não deve atualizar com body vazio', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: { id: createDocumentosID },
         body: {},
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       // Dependendo da implementação, pode retornar sucesso sem alterações
       // ou pode lançar erro
@@ -167,10 +181,11 @@ describe('DocumentsController', () => {
   describe('deleteDocuments', () => {
     it('deve deletar com sucesso o documento', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: createDocumentosID,
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await deleteDocuments(req)
 
@@ -179,24 +194,27 @@ describe('DocumentsController', () => {
 
     it('deve confirmar que o perfil foi deletado', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: { id: createDocumentosID },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(deleteDocuments(req)).rejects.toThrow()
     })
 
     it('deve retornar erro ao deletar ID inexistente', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: { id: '00000000-0000-0000-0000-000000000000' },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(deleteDocuments(req)).rejects.toThrow()
     })
 
     it('deve retornar erro ao deletar ID já deletado', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: { id: updateDocuments },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(deleteDocuments(req)).rejects.toThrow()
     })

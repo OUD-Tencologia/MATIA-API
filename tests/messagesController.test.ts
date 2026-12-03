@@ -10,6 +10,9 @@ import sequelize from './helpers/registerAllModels.js'
 import type { FastifyRequest } from 'fastify'
 import { createProfile } from './helpers/createTestProfile.js'
 
+/** Dono das requisições (o perfil criado no primeiro teste). */
+let DONO = ''
+
 describe('MessagesController', () => {
   let createMessagesID: string
 
@@ -32,32 +35,35 @@ describe('MessagesController', () => {
           data_nascimento: '1992-03-20',
           profile_password: 'senha789',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const profileBody = await createProfile(profileReq)
 
       const profileID = profileBody.data.id
+      DONO = profileID
 
       const conversationReq = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {
           user_id: profileID,
           title: 'titulo-teste',
           is_favorite: true,
           last_message_at: '2004-10-20',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const conversationsBody = await createConversation(conversationReq)
 
       const conversationsID = conversationsBody.data.id
 
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {
           conversations_id: conversationsID,
           content: 'Conteudo',
           role: 'user',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await createMessages(req)
 
@@ -71,18 +77,20 @@ describe('MessagesController', () => {
 
     it('deve rejeitar caso a requisição esteja vazia', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {},
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(createMessages(req)).rejects.toThrow()
     })
 
     it('deve rejeitar caso a requisição não contenha dados obrigatórios', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         body: {
           content: 'conteudo',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(createMessages(req)).rejects.toThrow()
     })
@@ -91,10 +99,11 @@ describe('MessagesController', () => {
   describe('getMessagesByID', () => {
     it('deve encontrar o log com sucesso', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: createMessagesID,
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await getMessagesById(req)
 
@@ -105,20 +114,22 @@ describe('MessagesController', () => {
 
     it('deve retornar erro para ID inexistente', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: '00000000-0000-0000-0000-000000000000',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(getMessagesById(req)).rejects.toThrow()
     })
 
     it('deve retornar erro para ID inválido', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: 'ID inválido',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(getMessagesById(req)).rejects.toThrow()
     })
@@ -127,6 +138,7 @@ describe('MessagesController', () => {
   describe('updateMessages', () => {
     it('deve atualizar o log com sucesso', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: createMessagesID,
         },
@@ -134,7 +146,7 @@ describe('MessagesController', () => {
           content: 'Conteudo novo',
           role: 'assistant',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await updateMessages(req)
 
@@ -145,13 +157,14 @@ describe('MessagesController', () => {
 
     it('deve atualizar o log mesmo que tenha somente um item na requisição', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: createMessagesID,
         },
         body: {
           content: 'Conteudo novo 2.0',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await updateMessages(req)
 
@@ -161,33 +174,36 @@ describe('MessagesController', () => {
 
     it('deve retornar erro ao tentar colocar um role fora das opções', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: createMessagesID,
         },
         body: {
           role: 'qualquer coisa',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(updateMessages(req)).rejects.toThrow()
     })
 
     it('deve retornar erro para ID inválido', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: 'ID inválido',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(updateMessages(req)).rejects.toThrow()
     })
 
     it('deve retornar erro para ID inexistente', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: '00000000-0000-0000-0000-000000000000',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(updateMessages(req)).rejects.toThrow()
     })
@@ -196,10 +212,11 @@ describe('MessagesController', () => {
   describe('deleteMessages', () => {
     it('deve deletar o log com sucesso', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: createMessagesID,
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       const result = await deleteMessages(req)
 
@@ -208,30 +225,33 @@ describe('MessagesController', () => {
 
     it('deve confirmar que deletou com sucesso', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: createMessagesID,
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(getMessagesById(req)).rejects.toThrow()
     })
 
     it('deve retornar erro para ID inválido', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: 'ID inválido',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(deleteMessages(req)).rejects.toThrow()
     })
 
     it('deve retornar erro para ID inexistente', async () => {
       const req = {
+        user: { id: DONO, role: 'USER', empresa_id: null },
         params: {
           id: '00000000-0000-0000-0000-000000000000',
         },
-      } as FastifyRequest
+      } as unknown as FastifyRequest
 
       await expect(deleteMessages(req)).rejects.toThrow()
     })

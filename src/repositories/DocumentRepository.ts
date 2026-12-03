@@ -11,21 +11,23 @@ export class DocumentRepository {
         return await Documents.create(payload)
     }
 
-    static async findById(id: string) {
-        return await Documents.findByPk(id)
+    // Sempre pelo dono (auditoria de segurança 2026-12-03)
+    static async findByIdForUser(id: string, userId: string) {
+        return await Documents.findOne({ where: { id, user_id: userId } })
     }
 
-    static async findAll() {
-        return await Documents.findAll()
+    static async findAllForUser(userId: string) {
+        return await Documents.findAll({ where: { user_id: userId } })
     }
 
-    static async update(id: string, payload: any) {
-        const [updatedRows] = await Documents.update(payload, { where: { id } })
+    static async updateForUser(id: string, userId: string, payload: any) {
+        const { user_id: _dono, id: _id, ...dados } = payload ?? {}
+        const [updatedRows] = await Documents.update(dados, { where: { id, user_id: userId } })
         return updatedRows
     }
 
-    static async delete(id: string) {
-        return await Documents.destroy({ where: { id } })
+    static async deleteForUser(id: string, userId: string) {
+        return await Documents.destroy({ where: { id, user_id: userId } })
     }
 
     // ─────────────────────────────────────────────

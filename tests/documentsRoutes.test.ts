@@ -37,8 +37,6 @@ describe('DocumentsRoutes', () => {
 
     await app.ready()
 
-    testToken = app.jwt.sign({ id: 'test-user-id', role: 'ADMIN', empresa_id: null })
-
     const profileReq = {
       body: {
         nome: 'João Silva',
@@ -48,11 +46,12 @@ describe('DocumentsRoutes', () => {
         data_nascimento: '1990-01-01',
         profile_password: 'senha123',
       },
-    } as FastifyRequest
+    } as unknown as FastifyRequest
 
     const profileBody = await createProfile(profileReq)
 
     profileID = profileBody.data.id
+    testToken = app.jwt.sign({ id: profileID, role: 'ADMIN', empresa_id: null })
   })
 
   afterAll(async () => {

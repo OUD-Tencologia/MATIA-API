@@ -40,8 +40,6 @@ describe('MessagesRoutes', () => {
 
     await app.ready()
 
-    testToken = app.jwt.sign({ id: 'some-id' })
-
     const profileReq = {
       body: {
         nome: 'João Silva',
@@ -51,20 +49,22 @@ describe('MessagesRoutes', () => {
         data_nascimento: '1990-01-01',
         profile_password: 'senha123',
       },
-    } as FastifyRequest
+    } as unknown as FastifyRequest
 
     const profileBody = await createProfile(profileReq)
 
     profileID = profileBody.data.id
+    testToken = app.jwt.sign({ id: profileID, role: 'USER', empresa_id: null })
 
     const conversationReq = {
+      user: { id: profileID, role: 'USER', empresa_id: null },
       body: {
         user_id: profileID,
         title: 'titulo-teste',
         is_favorite: true,
         last_message_at: '2004-10-20',
       },
-    } as FastifyRequest
+    } as unknown as FastifyRequest
 
     const conversationsBody = await createConversation(conversationReq)
 

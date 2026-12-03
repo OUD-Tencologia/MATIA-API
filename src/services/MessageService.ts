@@ -3,12 +3,16 @@ import { DocumentNotFoundError, InternalServerError } from '../errors/errors.js'
 
 export class MessageService {
 
-    static async create(payload: {
+    static async create(userId: string, payload: {
         conversations_id: string
         content: string
         role: 'user' | 'assistant' | 'system'
         metadata?: object | null
     }) {
+        // Só grava em conversa do próprio usuário
+        if (!(await MessageRepository.conversaPertence(payload.conversations_id, userId))) {
+            throw new DocumentNotFoundError()
+        }
         try {
             const created = await MessageRepository.create(payload)
             return created.toJSON()
@@ -18,9 +22,9 @@ export class MessageService {
         }
     }
 
-    static async findById(id: string) {
+    static async findById(id: string, userId: string) {
         try {
-            const item = await MessageRepository.findById(id)
+            const item = await MessageRepository.findByIdForUser(id, userId)
             if (!item) throw new DocumentNotFoundError()
             return item.toJSON()
         } catch (error: any) {
@@ -30,9 +34,9 @@ export class MessageService {
         }
     }
 
-    static async findAll() {
+    static async findAll(userId: string) {
         try {
-            const items = await MessageRepository.findAll()
+            const items = await MessageRepository.findAllForUser(userId)
             return items.map(i => i.toJSON())
         } catch (error: any) {
             console.error('[MessageService] Erro ao listar mensagens:', error.message)
@@ -40,7 +44,7 @@ export class MessageService {
         }
     }
 
-    static async update(id: string, payload: {
+    static async update(id: string, userId: string, payload: {
         content?: string
         role?: 'user' | 'assistant' | 'system'
         metadata?: object | null
@@ -50,10 +54,10 @@ export class MessageService {
                 throw new Error('Role inválido.')
             }
 
-            const updatedRows = await MessageRepository.update(id, payload)
+            const updatedRows = await MessageRepository.updateForUser(id, userId, payload)
             if (updatedRows === 0) throw new DocumentNotFoundError()
 
-            const updated = await MessageRepository.findById(id)
+            const updated = await MessageRepository.findByIdForUser(id, userId)
             return updated?.toJSON()
         } catch (error: any) {
             if (error instanceof DocumentNotFoundError) throw error
@@ -62,9 +66,9 @@ export class MessageService {
         }
     }
 
-    static async delete(id: string) {
+    static async delete(id: string, userId: string) {
         try {
-            const deleted = await MessageRepository.delete(id)
+            const deleted = await MessageRepository.deleteForUser(id, userId)
             if (deleted === 0) throw new DocumentNotFoundError()
             return true
         } catch (error: any) {

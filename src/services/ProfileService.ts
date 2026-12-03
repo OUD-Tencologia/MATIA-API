@@ -3,6 +3,7 @@ import type { CreateUserDTO, UpdateUserDTO, UserResponseDTO } from '../dtos/User
 import { UserNotFoundError, DuplicateEmailError } from '../errors/errors.js';
 import Profile from '../models/profile.js';
 import bcrypt from 'bcryptjs'
+import { SELF_EDITABLE_FIELDS, pick } from './UserAccessPolicy.js'
 
 export class ProfileService {
 
@@ -84,6 +85,17 @@ export class ProfileService {
         const atualizado = await UserRepository.update(id, role, empresaId, data);
         if (!atualizado) throw new UserNotFoundError();
 
+        return this.mapToResponseDTO(atualizado);
+    }
+
+    /**
+     * 📝 ATUALIZAR O PRÓPRIO PERFIL: só dados pessoais. Papel, status, empresa, senha e
+     * contadores de uso NÃO mudam por aqui (senha: POST /api/auth/change-password, com a atual).
+     */
+    static async atualizarProprio(userId: string, role: string, empresaId: string | null, data: UpdateUserDTO): Promise<UserResponseDTO> {
+        const permitido = pick(data, SELF_EDITABLE_FIELDS) as UpdateUserDTO;
+        const atualizado = await UserRepository.update(userId, role, empresaId, permitido);
+        if (!atualizado) throw new UserNotFoundError();
         return this.mapToResponseDTO(atualizado);
     }
 

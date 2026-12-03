@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { ForbiddenError } from '../errors/errors.js'
+import { isSessionToken } from '../plugins/authPlugin.js'
 
 /**
  * Middleware de autorização que verifica se o usuário tem o role necessário
@@ -11,6 +12,7 @@ export function authorize(...allowedRoles: string[]) {
     // Primeiro verifica se está autenticado
     try {
       await request.jwtVerify()
+      if (!isSessionToken(request.user)) throw new Error('token provisório')
     } catch (err) {
       reply.code(401).send({
         success: false,

@@ -24,31 +24,32 @@ export class DocumentService {
     // ─────────────────────────────────────────────
     // CRUD base
     // ─────────────────────────────────────────────
-    static async create(payload: any) {
-        const created = await DocumentRepository.create(payload)
+    static async create(userId: string, payload: any) {
+        // O dono vem do token, nunca do corpo
+        const created = await DocumentRepository.create({ ...payload, user_id: userId })
         return created.toJSON()
     }
 
-    static async findById(id: string) {
-        const item = await DocumentRepository.findById(id)
+    static async findById(id: string, userId: string) {
+        const item = await DocumentRepository.findByIdForUser(id, userId)
         if (!item) throw new DocumentNotFoundError()
         return item.toJSON()
     }
 
-    static async findAll() {
-        const items = await DocumentRepository.findAll()
+    static async findAll(userId: string) {
+        const items = await DocumentRepository.findAllForUser(userId)
         return items.map((i: any) => i.toJSON())
     }
 
-    static async update(id: string, payload: any) {
-        const updatedRows = await DocumentRepository.update(id, payload)
+    static async update(id: string, userId: string, payload: any) {
+        const updatedRows = await DocumentRepository.updateForUser(id, userId, payload)
         if (updatedRows === 0) throw new DocumentNotFoundError()
-        const updated = await DocumentRepository.findById(id)
+        const updated = await DocumentRepository.findByIdForUser(id, userId)
         return updated?.toJSON()
     }
 
-    static async delete(id: string) {
-        const deleted = await DocumentRepository.delete(id)
+    static async delete(id: string, userId: string) {
+        const deleted = await DocumentRepository.deleteForUser(id, userId)
         if (deleted === 0) throw new DocumentNotFoundError()
         return true
     }

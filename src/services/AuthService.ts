@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'; // Para o token do e-mail
 import { UserRepository } from '../repositories/UserRepository.js';
 import type { LoginRequestDTO, LoginResponseDTO } from '../dtos/AuthDTO.js';
-import { UnauthorizedError, InternalServerError, InvalideCredentialsError } from '../errors/errors.js';
+import { UnauthorizedError, InternalServerError, InvalideCredentialsError, UserNotFoundError, ValidationError } from '../errors/errors.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
@@ -9,6 +9,13 @@ import * as OTPAuth from 'otpauth';
 import Profile from "../models/profile.js";
 import {MailService} from "../services/MailService.js";
 import {Op} from "sequelize";
+
+/** Segredo do token provisório do 2FA, diferente do segredo de sessão. */
+function preAuthSecret(): string {
+    const base = process.env.JWT_SECRET
+    if (!base) throw new Error('JWT_SECRET não está definido.')
+    return `${base}::2fa-pre-auth`
+}
 
 export class AuthService {
 
@@ -23,9 +30,10 @@ export class AuthService {
         if (!passwordMatch) throw new InvalideCredentialsError();
 
         if (user.two_factor_enabled) {
+            // Segredo próprio: o token provisório nunca é aceito como sessão
             const preAuthToken = jwt.sign(
                 { id: user.id, isPreAuth: true },
-                process.env.JWT_SECRET || 'secret_key',
+                preAuthSecret(),
                 { expiresIn: '5m' }
             );
 
@@ -42,7 +50,7 @@ export class AuthService {
     // 2. LOGIN FASE 2: Verificação do Código TOTP
     static async login2FA(preAuthToken: string, token2fa: string | number): Promise<LoginResponseDTO> {
         try {
-            const decoded = jwt.verify(preAuthToken, process.env.JWT_SECRET || 'secret_key') as any;
+            const decoded = jwt.verify(preAuthToken, preAuthSecret()) as any;
             if (!decoded.isPreAuth) throw new UnauthorizedError('Token inválido');
 
             const userInstance = await UserRepository.findByIdForAuth(decoded.id);
@@ -278,11 +286,11 @@ export class AuthService {
     static async changePassword(userId: string, currentPassword: string, newPassword: string) {
         // 1. Busca o usuário pelo ID
         const user = await Profile.unscoped().findByPk(userId);
-        if (!user) throw new Error('Usuário não encontrado.');
+        if (!user) throw new UserNotFoundError();
 
-        // 2. Verifica se a senha atual está correta
+        // 2. Verifica se a senha atual está correta (400, e não 401: o usuário continua logado)
         const isPasswordValid = await bcrypt.compare(currentPassword, user.profile_password);
-        if (!isPasswordValid) throw new Error('A senha atual está incorreta.');
+        if (!isPasswordValid) throw new ValidationError('A senha atual está incorreta.');
 
         // 3. Gera o hash da nova senha
         const salt = await bcrypt.genSalt(10);

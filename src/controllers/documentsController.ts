@@ -23,13 +23,17 @@ interface JwtUser {
 // ─────────────────────────────────────────────
 // CRUD original mantido
 // ─────────────────────────────────────────────
+const uid = (request: FastifyRequest) => (request.user as JwtUser).id
+/** Cache sempre separado por usuário. */
+const chave = (request: FastifyRequest, sufixo: string) => `documents:${uid(request)}:${sufixo}`
+
 export const createDocuments = async (request: FastifyRequest) => {
   try {
     const payload = request.body as any
     if (!payload || Object.keys(payload).length === 0) throw new MissingFieldError()
 
-    const data = await DocumentService.create(payload)
-    await cacheService.invalidatePrefix('documents:')
+    const data = await DocumentService.create(uid(request), payload)
+    await cacheService.invalidatePrefix(`documents:${uid(request)}:`)
     return successResponse(data, 'Documento criado com sucesso')
   } catch (err: any) {
     if (err?.name === 'SequelizeValidationError') {
@@ -43,8 +47,8 @@ export const getDocumentsById = async (request: FastifyRequest) => {
   try {
     const { id } = request.params as Params
     const data = await cacheService.getOrSet(
-        `documents:${id}`,
-        async () => await DocumentService.findById(id),
+        chave(request, id),
+        async () => await DocumentService.findById(id, uid(request)),
         300
     )
     return successResponse(data, 'Documento encontrado com sucesso')
@@ -53,11 +57,11 @@ export const getDocumentsById = async (request: FastifyRequest) => {
   }
 }
 
-export const getDocuments = async () => {
+export const getDocuments = async (request: FastifyRequest) => {
   try {
     const items = await cacheService.getOrSet(
-        'documents:all',
-        async () => await DocumentService.findAll(),
+        chave(request, 'all'),
+        async () => await DocumentService.findAll(uid(request)),
         120
     )
     if (Array.isArray(items) && items.length === 0) {
@@ -72,13 +76,13 @@ export const getDocuments = async () => {
 export const updateDocuments = async (request: FastifyRequest) => {
   try {
     const { id } = request.params as Params
-    const data = await DocumentService.update(id, request.body as any)
+    const data = await DocumentService.update(id, uid(request), request.body as any)
 
-    await cacheService.del(`documents:${id}`)
-    await cacheService.del('documents:all')
+    await cacheService.invalidatePrefix(`documents:${uid(request)}:`)
 
     return successResponse(data, 'Documento atualizado com sucesso')
   } catch (err: any) {
+    if (err instanceof DocumentNotFoundError) throw err
     if (err?.name === 'SequelizeValidationError') {
       throw new ValidationError('Dados inválidos', { code: ErrorCodes.VALIDATION_ERROR })
     }
@@ -89,13 +93,13 @@ export const updateDocuments = async (request: FastifyRequest) => {
 export const deleteDocuments = async (request: FastifyRequest) => {
   try {
     const { id } = request.params as Params
-    await DocumentService.delete(id)
+    await DocumentService.delete(id, uid(request))
 
-    await cacheService.del(`documents:${id}`)
-    await cacheService.del('documents:all')
+    await cacheService.invalidatePrefix(`documents:${uid(request)}:`)
 
     return successResponse('Documento deletado com sucesso')
   } catch (err: any) {
+    if (err instanceof DocumentNotFoundError) throw err
     throw new InternalServerError('Erro ao deletar o documento', { code: ErrorCodes.DELETE_FAILED })
   }
 }

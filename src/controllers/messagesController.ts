@@ -19,14 +19,18 @@ interface CreateBody {
 interface UpdateBody extends Partial<CreateBody> {}
 interface Params { id: string }
 
+/** Dono vem sempre do token. */
+const userIdDe = (request: FastifyRequest) => (request.user as { id: string }).id
+
 export const createMessages = async (request: FastifyRequest) => {
   try {
     const payload = request.body as CreateBody
     if (!payload || Object.keys(payload).length === 0) throw new MissingFieldError()
 
-    const data = await MessageService.create(payload)
+    const data = await MessageService.create(userIdDe(request), payload)
     return successResponse(data, 'Mensagem criada com sucesso')
   } catch (err: any) {
+    if (err instanceof DocumentNotFoundError || err instanceof MissingFieldError) throw err
     if (err?.name === 'SequelizeValidationError') {
       throw new ValidationError('Dados inválidos', { code: ErrorCodes.VALIDATION_ERROR })
     }
@@ -37,16 +41,16 @@ export const createMessages = async (request: FastifyRequest) => {
 export const getMessagesById = async (request: FastifyRequest) => {
   try {
     const { id } = request.params as Params
-    const data = await MessageService.findById(id)
+    const data = await MessageService.findById(id, userIdDe(request))
     return successResponse(data, 'Mensagem encontrada com sucesso')
   } catch (err: any) {
     throw new DocumentNotFoundError()
   }
 }
 
-export const getMessages = async () => {
+export const getMessages = async (request: FastifyRequest) => {
   try {
-    const items = await MessageService.findAll()
+    const items = await MessageService.findAll(userIdDe(request))
     if (items.length === 0) return successResponse([], 'Nenhuma mensagem encontrada')
     return successResponse(items, 'Listando todas as mensagens')
   } catch (err: any) {
@@ -57,7 +61,7 @@ export const getMessages = async () => {
 export const updateMessages = async (request: FastifyRequest) => {
   try {
     const { id } = request.params as Params
-    const data = await MessageService.update(id, request.body as UpdateBody)
+    const data = await MessageService.update(id, userIdDe(request), request.body as UpdateBody)
     return successResponse(data, 'Mensagem atualizada com sucesso')
   } catch (err: any) {
     if (err instanceof DocumentNotFoundError) throw err
@@ -71,7 +75,7 @@ export const updateMessages = async (request: FastifyRequest) => {
 export const deleteMessages = async (request: FastifyRequest) => {
   try {
     const { id } = request.params as Params
-    await MessageService.delete(id)
+    await MessageService.delete(id, userIdDe(request))
     return successResponse('Mensagem deletada com sucesso')
   } catch (err: any) {
     if (err instanceof DocumentNotFoundError) throw err
