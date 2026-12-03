@@ -7,7 +7,8 @@
 import { randomUUID } from 'node:crypto'
 import { UniqueConstraintError } from 'sequelize'
 import type DocumentTemplate from '../models/DocumentTemplate.js'
-import type { BuilderData } from '../models/DocumentTemplate.js'
+import { BUILDER_FONTS, BUILDER_LAYOUTS, DEFAULT_BODY_FONT, DEFAULT_HEADING_FONT } from '../models/DocumentTemplate.js'
+import type { BuilderData, BuilderFont, BuilderLayout } from '../models/DocumentTemplate.js'
 import { DocumentTemplateRepository } from '../repositories/DocumentTemplateRepository.js'
 import { NotFoundError, TemplateNameTakenError, ValidationError } from '../errors/errors.js'
 import { Logger } from '../utils/logger.js'
@@ -62,13 +63,19 @@ function texto(v: unknown, campo: string, max: number, obrigatorio = false): str
 /** Valida e normaliza o JSON do formulário (data-model.md `builder_data`). */
 export function parseBuilderData(raw: unknown): Omit<BuilderData, 'has_logo'> {
   const d = (raw ?? {}) as Record<string, unknown>
-  if (d['layout'] !== 'classic' && d['layout'] !== 'side_band') throw new ValidationError('Escolha o layout: clássico ou faixa lateral.')
+  if (!(BUILDER_LAYOUTS as readonly unknown[]).includes(d['layout'])) throw new ValidationError('Escolha um dos layouts do formulário.')
+  const fonte = (campo: string, padrao: BuilderFont): BuilderFont => {
+    const v = d[campo]
+    if (v === undefined || v === null || v === '') return padrao
+    if (!(BUILDER_FONTS as readonly unknown[]).includes(v)) throw new ValidationError('Fonte não disponível. Escolha uma das fontes da lista.')
+    return v as BuilderFont
+  }
   const email = texto(d['email'], 'o e-mail', 120)
   if (email && !EMAIL.test(email)) throw new ValidationError('E-mail inválido.')
   const corPrincipal = String(d['primary_color'] ?? '')
   if (!HEX.test(corPrincipal)) throw new ValidationError('Cor principal inválida (use o formato #RRGGBB).')
   return {
-    layout: d['layout'],
+    layout: d['layout'] as BuilderLayout,
     office_name: texto(d['office_name'], 'o nome do escritório', 80, true)!,
     tagline: texto(d['tagline'], 'o lema', 120),
     address: texto(d['address'], 'o endereço', 200),
@@ -76,6 +83,8 @@ export function parseBuilderData(raw: unknown): Omit<BuilderData, 'has_logo'> {
     email,
     website: texto(d['website'], 'o site', 100),
     primary_color: corPrincipal.toUpperCase(),
+    heading_font: fonte('heading_font', DEFAULT_HEADING_FONT),
+    body_font: fonte('body_font', DEFAULT_BODY_FONT),
   }
 }
 

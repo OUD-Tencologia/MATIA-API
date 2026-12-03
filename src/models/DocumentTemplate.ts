@@ -3,7 +3,14 @@ import { DataTypes, Model } from 'sequelize'
 import sequelize from '../db.js'
 
 export type TemplateSource = 'upload' | 'builder'
-export type BuilderLayout = 'classic' | 'side_band'
+export const BUILDER_LAYOUTS = ['classic', 'side_band', 'centered', 'top_band', 'footer_band'] as const
+export type BuilderLayout = (typeof BUILDER_LAYOUTS)[number]
+
+/** Fontes oferecidas no formulário: instaladas no Word e com equivalente métrico no LibreOffice. */
+export const BUILDER_FONTS = ['Georgia', 'Times New Roman', 'Garamond', 'Cambria', 'Book Antiqua', 'Arial', 'Calibri', 'Verdana'] as const
+export type BuilderFont = (typeof BUILDER_FONTS)[number]
+export const DEFAULT_HEADING_FONT: BuilderFont = 'Georgia'
+export const DEFAULT_BODY_FONT: BuilderFont = 'Arial'
 
 /** Dados do formulário guiado (data-model.md `document_templates.builder_data`). */
 export interface BuilderData {
@@ -15,6 +22,10 @@ export interface BuilderData {
   email?: string
   website?: string
   primary_color: string
+  /** Fonte do timbre (nome, lema, contatos). Ausente = Georgia (templates antigos). */
+  heading_font?: BuilderFont
+  /** Fonte do texto da peça (padrão do documento). Ausente = Arial. */
+  body_font?: BuilderFont
   has_logo: boolean
 }
 
