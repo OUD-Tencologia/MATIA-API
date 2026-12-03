@@ -9,14 +9,12 @@ const __dirname = path.dirname(__filename)
 
 config({ path: path.resolve(__dirname, '../.env') })
 
-console.log('DB_PASS tipo:', typeof process.env.DB_PASS)
-console.log('DB_PASS valor:', process.env.DB_PASS)
-
 const sequelize = new Sequelize({
   database: process.env.DB_NAME!,
   username: process.env.DB_USER!,
   password: process.env.DB_PASS!,
   host: process.env.DB_HOST!,
+  port: Number(process.env.DB_PORT || 5432),
   dialect: 'postgres',
   logging: false,
 })
@@ -50,6 +48,13 @@ const umzug = new Umzug({
     })
 
 ;(async () => {
-  await umzug.up()
-  console.log('✅ Migrações aplicadas com sucesso')
+  try {
+    await umzug.up()
+    console.log('✅ Migrações aplicadas com sucesso')
+  } catch (err) {
+    console.error('❌ Falha ao aplicar migrações:', err)
+    process.exitCode = 1
+  } finally {
+    await sequelize.close()
+  }
 })()

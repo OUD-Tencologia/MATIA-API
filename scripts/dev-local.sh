@@ -51,5 +51,8 @@ export MINIO_ENDPOINT=localhost MINIO_PORT="$DEV_MINIO_PORT" MINIO_USE_SSL=false
 export MINIO_PUBLIC_HOST=localhost MINIO_PUBLIC_PORT="$DEV_MINIO_PORT" MINIO_PUBLIC_USE_SSL=false
 export MATIA_RAG_BASE_URL="http://localhost:$RAG_PORT"
 
+echo "▶ Migrations"
+npx tsx scripts/runMigrations.ts 2>&1 | grep -E "migrat|Falha|✅" || true
+
 echo "▶ Backend em http://localhost:3002"
 npx tsx watch src/server.ts

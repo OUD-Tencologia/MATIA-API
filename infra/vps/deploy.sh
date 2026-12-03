@@ -75,6 +75,22 @@ docker image inspect "$IMAGEM:latest" >/dev/null 2>&1 && docker tag "$IMAGEM:lat
 cd "$STACK"
 log "Build de $SERVICO"
 docker compose build "$SERVICO"
+
+# Migrations (backend): com a imagem NOVA, antes de trocar o container. Se falharem, a versão atual
+# continua no ar. O schema não é mais alterado no boot (sync alter foi removido).
+if [[ "$SERVICO" == server ]]; then
+  mkdir -p "$STACK/.backup-db"
+  DUMP="$STACK/.backup-db/matia-$(date +%Y%m%d-%H%M%S)-${ANTES:0:7}.sql.gz"
+  log "Backup do banco: $DUMP"
+  docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' | gzip > "$DUMP"
+  ls -1t "$STACK"/.backup-db/matia-*.sql.gz | tail -n +6 | xargs -r rm -f   # guarda os 5 últimos
+  log "Migrations"
+  if ! docker compose run --rm --no-deps "$SERVICO" npm run -s migrate; then
+    log "MIGRATIONS FALHARAM — versão atual mantida no ar (backup em $DUMP)"
+    git -C "$REPO" reset --quiet --hard "$ANTES"; restaurar_infra; exit 1
+  fi
+fi
+
 docker compose up -d "$SERVICO"
 [[ $INFRA_MUDOU -eq 1 ]] && { log "Recriando nginx (configuração nova)"; docker compose up -d --force-recreate nginx; }
 

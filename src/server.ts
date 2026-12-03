@@ -16,7 +16,8 @@ import { config } from 'dotenv'
 
 // Carrega variáveis de ambiente ANTES de importar db.js
 config()
-process.env.TZ = 'America/Cuiaba'
+// Fuso usado nas datas por extenso (ex.: "Local, 3 de dezembro de 2026") e nos logs
+process.env.TZ = process.env.APP_TIMEZONE || 'America/Cuiaba'
 
 // Importação da instância do Sequelize e Models
 import sequelize from './db.js'
@@ -100,6 +101,17 @@ await fastify.register(fastifyEnv, {
       SMTP_PASS: { type: 'string' },
       MAIL_FROM: { type: 'string' },
       GEMINI_API_KEY: { type: 'string' },
+      // RAG (Api-Rag-Matia)
+      MATIA_RAG_BASE_URL: { type: 'string', default: 'http://localhost:4001' },
+      MATIA_RAG_API_KEY: { type: 'string' },
+      MATIA_RAG_SEND_DOCUMENT_TYPE: { type: 'boolean', default: false },
+      APP_TIMEZONE: { type: 'string', default: 'America/Cuiaba' },
+      // MinIO: endereço interno (backend → MinIO) e público (URLs assinadas abertas pelo navegador)
+      MINIO_ENDPOINT: { type: 'string', default: 'minio' },
+      MINIO_PORT: { type: 'number', default: 9000 },
+      MINIO_PUBLIC_HOST: { type: 'string' },
+      MINIO_PUBLIC_PORT: { type: 'number' },
+      MINIO_PUBLIC_USE_SSL: { type: 'boolean' },
     },
   },
   dotenv: true,
@@ -213,8 +225,7 @@ const start = async () => {
     fastify.log.info('Conexão com o banco estabelecida com sucesso')
 
     setupAssociations()
-    await sequelize.sync({ alter: true })
-    fastify.log.info('Tabelas sincronizadas com sucesso no banco de dados!')
+    // O schema é mantido só por migrations (`npm run migrate`, rodado no deploy) — sem sync no boot.
 
     await fastify.ready()
 
