@@ -5,6 +5,7 @@
  *  suggest  → dados da janela de confirmação (respostas candidatas, título sugerido, templates...)
  *  generate → fecho + composição no template → MinIO → registro em generated_documents
  *  getDownloadUrl → URL temporária renovada
+ *  list / rename / remove → "Meus Documentos" (US5)
  */
 import { randomUUID } from 'node:crypto'
 import type GeneratedDocument from '../models/GeneratedDocument.js'
@@ -13,7 +14,7 @@ import { DocumentTemplateRepository } from '../repositories/DocumentTemplateRepo
 import { GeneratedDocumentRepository } from '../repositories/GeneratedDocumentRepository.js'
 import { SignatureRepository } from '../repositories/SignatureRepository.js'
 import { UserRepository } from '../repositories/UserRepository.js'
-import { ExternalServiceError, NoDocumentContentError, NotFoundError, TemplateCorruptedError } from '../errors/errors.js'
+import { ExternalServiceError, NoDocumentContentError, NotFoundError, TemplateCorruptedError, ValidationError } from '../errors/errors.js'
 import { Logger } from '../utils/logger.js'
 import { CompanyAccessGuard } from './CompanyAccessGuard.js'
 import { MinioService } from './Minioservice.js'
@@ -42,6 +43,29 @@ export interface GeneratedDocumentDTO {
   source_message_id: string | null
   file_size: number
   created_at: Date
+}
+
+export interface LibraryItemDTO extends GeneratedDocumentDTO {
+  conversation_title: string | null
+}
+
+export interface ListQuery {
+  q?: string
+  legal_doc_type?: string
+  from?: string
+  to?: string
+  page?: number
+  limit?: number
+}
+
+/** Data do filtro: "AAAA-MM-DD" (dia inteiro) ou data-hora ISO. `fimDoDia` torna o "até" inclusivo. */
+function dataDoFiltro(valor: string | undefined, campo: string, fimDoDia: boolean): Date | undefined {
+  if (!valor) return undefined
+  const soData = /^\d{4}-\d{2}-\d{2}$/.test(valor)
+  const d = new Date(soData ? `${valor}T00:00:00.000Z` : valor)
+  if (Number.isNaN(d.getTime())) throw new ValidationError(`Data inválida em "${campo}".`, { field: campo })
+  if (soData && fimDoDia) d.setUTCDate(d.getUTCDate() + 1)
+  return d
 }
 
 export interface SuggestionDTO {
@@ -267,6 +291,52 @@ export class GeneratedDocumentService {
     const doc = await GeneratedDocumentRepository.findByIdForOwner(documentId, userId)
     if (!doc) throw new NotFoundError('Documento', documentId)
     return MinioService.getPresignedUrl(doc.get('storage_key') as string, 900, doc.get('filename') as string)
+  }
+
+  /** Lista paginada de "Meus Documentos" (contracts/api.md §4). */
+  static async list(userId: string, query: ListQuery) {
+    const page = Math.max(1, Math.trunc(query.page ?? 1))
+    const limit = Math.min(100, Math.max(1, Math.trunc(query.limit ?? 20)))
+    const from = dataDoFiltro(query.from, 'from', false)
+    const to = dataDoFiltro(query.to, 'to', true)
+    if (from && to && from >= to) throw new ValidationError('O período informado é inválido.', { field: 'from' })
+    const legalDocType = query.legal_doc_type || undefined
+    if (legalDocType && !LegalDocTypeDetector.isValid(legalDocType)) {
+      throw new ValidationError('Tipo de peça inválido.', { field: 'legal_doc_type' })
+    }
+    const { rows, count } = await GeneratedDocumentRepository.list(userId, { q: query.q, legalDocType, from, to, page, limit })
+    const items: LibraryItemDTO[] = rows.map((d) => ({
+      ...this.toDTO(d),
+      conversation_title: ((d as any).conversation?.get?.('title') as string | undefined) ?? null,
+    }))
+    return { items, page, limit, total: count }
+  }
+
+  /** Renomeia: o novo título vale para os próximos downloads (recalcula o nome do arquivo). */
+  static async rename(userId: string, documentId: string, title: unknown): Promise<GeneratedDocumentDTO> {
+    await CompanyAccessGuard.assertActive(userId)
+    const doc = await GeneratedDocumentRepository.findByIdForOwner(documentId, userId)
+    if (!doc) throw new NotFoundError('Documento', documentId)
+    const titulo = TitleSuggester.normalizeTitle(typeof title === 'string' ? title : null)
+    if (!titulo) throw new ValidationError('Informe o título do documento.', { field: 'title' })
+    await doc.update({ title: titulo, filename: TitleSuggester.filename(titulo) })
+    return this.toDTO(doc)
+  }
+
+  /** Exclui o registro e o arquivo no MinIO. */
+  static async remove(userId: string, documentId: string): Promise<void> {
+    await CompanyAccessGuard.assertActive(userId)
+    const doc = await GeneratedDocumentRepository.findByIdForOwner(documentId, userId)
+    if (!doc) throw new NotFoundError('Documento', documentId)
+    const key = doc.get('storage_key') as string
+    await doc.destroy()
+    try {
+      await MinioService.deleteObject(key)
+    } catch (err) {
+      // O registro já saiu; o arquivo órfão não impede a exclusão para o usuário
+      log.error('[GeneratedDocumentService] Falha ao remover o arquivo do MinIO', err as Error, { userId, documentId })
+    }
+    log.info('[GeneratedDocumentService] Documento excluído', { userId, documentId })
   }
 
   /** Documentos da conversa agrupados pela mensagem de origem (para GET /conversations/:id/messages). */

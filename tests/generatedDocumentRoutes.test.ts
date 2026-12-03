@@ -258,6 +258,114 @@ describe('Rotas /api/generated-documents', () => {
     })
   })
 
+  describe('Meus Documentos (GET /, PATCH /:id, DELETE /:id)', () => {
+    let usuario: Actors['userA']
+    const ids: Record<string, string> = {}
+
+    /** Documento direto no banco (com arquivo no MinIO falso), com data controlada. */
+    async function doc(conversationId: string, title: string, legal: string | null, created: string) {
+      const d = await GeneratedDocument.create({
+        owner_id: usuario.id,
+        conversation_id: conversationId,
+        template_name_snapshot: 'Modelo MATIA',
+        title,
+        filename: 'x.docx',
+        legal_doc_type: legal,
+        included_signature: false,
+        storage_key: `users/${usuario.id}/generated/${title}.docx`,
+        file_size: 100,
+        created_at: new Date(created),
+      } as any)
+      minioStore.set(d.get('storage_key') as string, { buffer: Buffer.from('docx'), contentType: 'application/octet-stream' })
+      return d.get('id') as string
+    }
+
+    beforeAll(async () => {
+      // Usuário só desta suíte: as listas não se misturam com os documentos gerados acima
+      usuario = a.userA
+      const c1 = await conversa(usuario.id, [{ role: 'assistant', content: PECA }])
+      const c2 = await conversa(usuario.id, [{ role: 'assistant', content: PECA }])
+      await Conversation.update({ title: 'Ação de cobrança' }, { where: { id: c1.id } })
+      ids.contestacao = await doc(c1.id, 'LIB Contestação – Processo 123', 'contestacao', '2026-11-10T12:00:00Z')
+      ids.recurso = await doc(c2.id, 'LIB Recurso de apelação', 'recurso', '2026-11-20T12:00:00Z')
+      ids.parecer = await doc(c2.id, 'LIB Parecer sobre férias', 'parecer', '2026-11-30T12:00:00Z')
+    })
+
+    const listar = (qs = '') => app.inject({ method: 'GET', url: `/gd?q=LIB${qs}`, headers: a.userA.auth })
+
+    it('lista do mais recente ao mais antigo, com título da conversa e paginação', async () => {
+      const res = await listar()
+      expect(res.statusCode).toBe(200)
+      const body = res.json()
+      expect(body.data.map((d: any) => d.id)).toEqual([ids.parecer, ids.recurso, ids.contestacao])
+      expect(body.data[2].conversation_title).toBe('Ação de cobrança')
+      expect(body.data[0]).not.toHaveProperty('storage_key')
+      expect(body.meta).toMatchObject({ page: 1, limit: 20, total: 3, totalPages: 1 })
+
+      const p2 = (await listar('&limit=2&page=2')).json()
+      expect(p2.data.map((d: any) => d.id)).toEqual([ids.contestacao])
+      expect(p2.meta).toMatchObject({ page: 2, total: 3, totalPages: 2 })
+    })
+
+    it('busca no título (sem diferenciar maiúsculas), filtro por tipo e período', async () => {
+      const ids_ = async (qs: string) => (await app.inject({ method: 'GET', url: `/gd?${qs}`, headers: a.userA.auth })).json().data.map((d: any) => d.id)
+      expect(await ids_('q=lib recurso')).toEqual([ids.recurso])
+      expect(await ids_('q=LIB&legal_doc_type=contestacao')).toEqual([ids.contestacao])
+      expect(await ids_('q=LIB&from=2026-11-15&to=2026-11-20')).toEqual([ids.recurso])
+      expect(await ids_('q=LIB&to=2026-11-10')).toEqual([ids.contestacao])
+    })
+
+    it('filtros inválidos → 400', async () => {
+      expect((await listar('&legal_doc_type=xyz')).statusCode).toBe(400)
+      expect((await listar('&from=ontem')).statusCode).toBe(400)
+      expect((await listar('&from=2026-11-20&to=2026-11-10')).statusCode).toBe(400)
+      expect((await listar('&limit=500')).statusCode).toBe(400)
+    })
+
+    it('isolamento: B não vê, não renomeia nem exclui documentos de A', async () => {
+      const lista = await app.inject({ method: 'GET', url: '/gd?q=LIB', headers: a.userB.auth })
+      expect(lista.json().data).toEqual([])
+      const ren = await app.inject({ method: 'PATCH', url: `/gd/${ids.recurso}`, headers: a.userB.auth, payload: { title: 'X' } })
+      expect(ren.statusCode).toBe(404)
+      const del = await app.inject({ method: 'DELETE', url: `/gd/${ids.recurso}`, headers: a.userB.auth })
+      expect(del.statusCode).toBe(404)
+      expect(await GeneratedDocument.findByPk(ids.recurso)).not.toBeNull()
+    })
+
+    it('renomear recalcula o nome do arquivo usado no download', async () => {
+      const res = await app.inject({ method: 'PATCH', url: `/gd/${ids.recurso}`, headers: a.userA.auth, payload: { title: '  LIB Apelação   – Sr. João  ' } })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().data).toMatchObject({ title: 'LIB Apelação – Sr. João', filename: 'lib-apelacao-sr-joao.docx' })
+      const url = await app.inject({ method: 'GET', url: `/gd/${ids.recurso}/download-url`, headers: a.userA.auth })
+      expect(url.json().data.url).toContain('name=lib-apelacao-sr-joao.docx')
+      const vazio = await app.inject({ method: 'PATCH', url: `/gd/${ids.recurso}`, headers: a.userA.auth, payload: { title: '   ' } })
+      expect(vazio.statusCode).toBe(400)
+    })
+
+    it('excluir remove o registro e o arquivo no MinIO', async () => {
+      const key = (await GeneratedDocument.findByPk(ids.parecer))!.get('storage_key') as string
+      expect(minioStore.has(key)).toBe(true)
+      const res = await app.inject({ method: 'DELETE', url: `/gd/${ids.parecer}`, headers: a.userA.auth })
+      expect(res.statusCode).toBe(204)
+      expect(await GeneratedDocument.findByPk(ids.parecer)).toBeNull()
+      expect(minioStore.has(key)).toBe(false)
+      expect((await app.inject({ method: 'DELETE', url: `/gd/${ids.parecer}`, headers: a.userA.auth })).statusCode).toBe(404)
+    })
+
+    it('empresa suspensa não renomeia nem exclui → 403', async () => {
+      const c = await conversa(a.suspended.id, [{ role: 'assistant', content: PECA }])
+      usuario = a.suspended
+      const id = await doc(c.id, 'LIB Suspensa', null, '2026-11-01T12:00:00Z')
+      const ren = await app.inject({ method: 'PATCH', url: `/gd/${id}`, headers: a.suspended.auth, payload: { title: 'Novo' } })
+      expect(ren.statusCode).toBe(403)
+      expect((await app.inject({ method: 'DELETE', url: `/gd/${id}`, headers: a.suspended.auth })).statusCode).toBe(403)
+    })
+
+    it('sem token → 401', async () => {
+      expect((await app.inject({ method: 'GET', url: '/gd' })).statusCode).toBe(401)
+    })
+  })
+
   it('rate limit: 20 gerações por minuto por usuário', async () => {
     const c = await conversa(a.superAdmin.id, [{ role: 'assistant', content: 'Texto curto.' }])
     const status: number[] = []

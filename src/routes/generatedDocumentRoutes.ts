@@ -2,7 +2,7 @@ import rateLimit from '@fastify/rate-limit'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { rateLimitErrorResponse } from '../plugins/ratelimit.js'
 import { GeneratedDocumentController } from '../controllers/GeneratedDocumentController.js'
-import { downloadUrlSchema, generateSchema, suggestionSchema } from '../schemas/generatedDocumentSchema.js'
+import { downloadUrlSchema, generateSchema, listSchema, removeSchema, renameSchema, suggestionSchema } from '../schemas/generatedDocumentSchema.js'
 
 /**
  * Chave do rate limit: o usuário do token (sem verificar — a verificação é do `authenticate`;
@@ -44,6 +44,12 @@ const generatedDocumentRoutes = async (fastify: FastifyInstance) => {
     },
     GeneratedDocumentController.generate as any
   )
+
+  fastify.get('/', { schema: listSchema, preHandler: [fastify.authenticate] }, GeneratedDocumentController.list as any)
+
+  fastify.patch('/:id', { schema: renameSchema, preHandler: [fastify.authenticate] }, GeneratedDocumentController.rename as any)
+
+  fastify.delete('/:id', { schema: removeSchema, preHandler: [fastify.authenticate] }, GeneratedDocumentController.remove as any)
 
   fastify.get(
     '/:id/download-url',
