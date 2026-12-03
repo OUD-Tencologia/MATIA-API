@@ -1,6 +1,13 @@
+# Desenvolvimento local. Jeito recomendado: `npm run dev:local` (infra aqui + backend no host
+# com hot reload + túnel para o RAG da VPS). Ver scripts/dev-local.sh.
+# As portas no host são configuráveis para não colidir com outros projetos (ex.: 5432/6379).
+# O serviço `server` (backend em container) só sobe com `--profile docker`.
 services:
   server:
+    profiles: ["docker"]
     build: .
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "3002:3002"
     env_file: .env
@@ -22,7 +29,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${DEV_REDIS_PORT:-6380}:6379"
 
   postgres:
     image: pgvector/pgvector:pg16
@@ -31,7 +38,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASS}
       POSTGRES_DB: matia
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DEV_DB_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -41,12 +48,14 @@ services:
       retries: 5
 
   minio:
-    image: minio/minio
-    container_name: minio
+    # minio/minio saiu do Docker Hub (pull recusado); chainguard/minio é compatível
+    image: chainguard/minio:latest
+    # A imagem roda como nonroot; o volume foi criado pela imagem antiga (root)
+    user: "0:0"
     restart: unless-stopped
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:${DEV_MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:${DEV_MINIO_CONSOLE_PORT:-9001}:9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
