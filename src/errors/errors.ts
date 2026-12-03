@@ -274,6 +274,13 @@ export class TemplateNameTakenError extends AppError {
   }
 }
 
+/** Já existe um texto pronto (ou atalho) com esse título para o mesmo dono. 409 */
+export class SnippetTitleTakenError extends AppError {
+  constructor(title: string) {
+    super(409, ErrorCodes.SNIPPET_TITLE_TAKEN, `Você já tem um item chamado "${title}".`, { field: 'title' })
+  }
+}
+
 /** A conversa não tem resposta do assistente para virar documento. 422 */
 export class NoDocumentContentError extends AppError {
   constructor(message = 'Esta conversa ainda não tem uma resposta da IA para gerar o documento.') {
