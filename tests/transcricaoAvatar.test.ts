@@ -9,7 +9,7 @@ vi.mock('../src/services/Minioservice.js', () => ({
 }))
 vi.mock('../src/models/LlmConfig.js', () => ({ default: { findOne: vi.fn(async () => null) } }))
 
-import { TranscriptionService } from '../src/services/TranscriptionService.js'
+import { TranscriptionService, classificarFalha } from '../src/services/TranscriptionService.js'
 import { AvatarService, ARQUIVO_AVATAR } from '../src/services/AvatarService.js'
 import { AvatarController } from '../src/controllers/AvatarController.js'
 import { createMockReply } from './helpers/mockReply.js'
@@ -40,6 +40,51 @@ describe('TranscriptionService', () => {
     process.env['OPENAI_API_KEY'] = 'sk-teste'
     delete process.env['GEMINI_API_KEY']
     expect(await TranscriptionService.escolherProvedor()).toEqual({ tipo: 'openai', apiKey: 'sk-teste' })
+  })
+
+  it('classifica as falhas do provedor: chave, cota/créditos ou fora do ar', () => {
+    expect(classificarFalha({ status: 400, message: '{"error":{"message":"API key not valid. Please pass a valid API key.","reason":"API_KEY_INVALID"}}' })).toBe('key')
+    expect(classificarFalha({ status: 401, message: 'Incorrect API key provided' })).toBe('key')
+    expect(classificarFalha({ status: 429, message: 'Quota exceeded for metric ... limit: 10' })).toBe('quota')
+    expect(classificarFalha({ status: 429, code: 'insufficient_quota', message: 'You exceeded your current quota' })).toBe('quota')
+    expect(classificarFalha({ message: 'RESOURCE_EXHAUSTED' })).toBe('quota')
+    expect(classificarFalha({ status: 503, message: 'Service Unavailable' })).toBe('unavailable')
+  })
+
+  describe('com mais de um provedor', () => {
+    const audio = Buffer.from('audio')
+    const usarDois = () => {
+      process.env['GEMINI_API_KEY'] = 'g-key'
+      process.env['OPENAI_API_KEY'] = 'sk-key'
+    }
+    afterEach(() => vi.restoreAllMocks())
+
+    it('Gemini falha (chave) → transcreve pela OpenAI', async () => {
+      usarDois()
+      vi.spyOn(TranscriptionService as any, 'comGemini').mockRejectedValue({ status: 400, message: 'API key not valid' })
+      const openai = vi.spyOn(TranscriptionService as any, 'comOpenAI').mockResolvedValue('  Qual o prazo do recurso? ')
+      expect(await TranscriptionService.transcrever(audio, 'audio/webm')).toBe('Qual o prazo do recurso?')
+      expect(openai).toHaveBeenCalledWith(audio, 'audio/webm', 'sk-key')
+    })
+
+    it('todos falham → 503 explicando o motivo (cota tem prioridade)', async () => {
+      usarDois()
+      vi.spyOn(TranscriptionService as any, 'comGemini').mockRejectedValue({ status: 429, message: 'Quota exceeded, limit: 10' })
+      vi.spyOn(TranscriptionService as any, 'comOpenAI').mockRejectedValue({ status: 401, message: 'Incorrect API key' })
+      const erro: any = await TranscriptionService.transcrever(audio, 'audio/webm').catch((e) => e)
+      expect(erro.statusCode).toBe(503)
+      expect(erro.code).toBe('TRANSCRIPTION_UNAVAILABLE')
+      expect(erro.message).toContain('limite de uso')
+      expect(erro.message).toContain('Gemini')
+      expect(erro.message).not.toContain('sk-key')
+    })
+
+    it('só chave inválida → pede para revisar em Config. LLMs', async () => {
+      process.env['GEMINI_API_KEY'] = 'g-key'
+      delete process.env['OPENAI_API_KEY']
+      vi.spyOn(TranscriptionService as any, 'comGemini').mockRejectedValue({ status: 400, message: 'API_KEY_INVALID' })
+      await expect(TranscriptionService.transcrever(audio, 'audio/webm')).rejects.toThrow('Config. LLMs')
+    })
   })
 })
 

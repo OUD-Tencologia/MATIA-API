@@ -281,6 +281,16 @@ export class SnippetTitleTakenError extends AppError {
   }
 }
 
+/**
+ * Nenhum provedor conseguiu transcrever o áudio (chave inválida, cota esgotada, fora do ar). 503.
+ * `reason`: 'key' | 'quota' | 'unavailable' — a mensagem já explica o que fazer.
+ */
+export class TranscriptionUnavailableError extends AppError {
+  constructor(reason: 'key' | 'quota' | 'unavailable' | 'not_configured', message: string) {
+    super(503, ErrorCodes.TRANSCRIPTION_UNAVAILABLE, message, { reason })
+  }
+}
+
 /** A conversa não tem resposta do assistente para virar documento. 422 */
 export class NoDocumentContentError extends AppError {
   constructor(message = 'Esta conversa ainda não tem uma resposta da IA para gerar o documento.') {
