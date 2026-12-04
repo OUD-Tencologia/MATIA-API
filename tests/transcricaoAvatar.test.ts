@@ -7,8 +7,9 @@ vi.mock('../src/services/Minioservice.js', () => ({
     }),
   },
 }))
-vi.mock('../src/models/LlmConfig.js', () => ({ default: { findOne: vi.fn(async () => null) } }))
+vi.mock('../src/models/LlmConfig.js', () => ({ default: { findAll: vi.fn(async () => []) } }))
 
+import LlmConfig from '../src/models/LlmConfig.js'
 import { TranscriptionService, classificarFalha, semChaves } from '../src/services/TranscriptionService.js'
 import { AvatarService, ARQUIVO_AVATAR } from '../src/services/AvatarService.js'
 import { AvatarController } from '../src/controllers/AvatarController.js'
@@ -40,6 +41,22 @@ describe('TranscriptionService', () => {
     process.env['OPENAI_API_KEY'] = 'sk-teste'
     delete process.env['GEMINI_API_KEY']
     expect(await TranscriptionService.escolherProvedor()).toEqual({ tipo: 'openai', apiKey: 'sk-teste' })
+  })
+
+  it('usa primeiro o modelo padrão quando ele é OpenAI/Gemini; Claude não entra', async () => {
+    delete process.env['GEMINI_API_KEY']
+    delete process.env['OPENAI_API_KEY']
+    const linha = (provider: string, api_key: string) => ({ get: (k: string) => ({ provider, api_key } as any)[k] })
+    const findAll = vi.mocked(LlmConfig.findAll)
+    findAll.mockResolvedValueOnce([linha('openai', 'sk-o'), linha('gemini', 'AIza-g')] as any)
+    expect(await TranscriptionService.provedores()).toEqual([
+      { tipo: 'openai', apiKey: 'sk-o' },
+      { tipo: 'gemini', apiKey: 'AIza-g' },
+    ])
+    expect(findAll).toHaveBeenLastCalledWith({
+      where: { provider: ['gemini', 'openai'], ativo: true },
+      order: [['padrao', 'DESC'], ['created_at', 'ASC']],
+    })
   })
 
   it('classifica as falhas do provedor: chave, cota/créditos ou fora do ar', () => {

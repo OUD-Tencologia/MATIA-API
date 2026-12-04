@@ -63,10 +63,13 @@ export class TranscriptionService {
         const add = (tipo: Provedor['tipo'], apiKey: string | undefined) => {
             if (apiKey && !lista.some((p) => p.apiKey === apiKey)) lista.push({ tipo, apiKey })
         }
-        for (const tipo of ['gemini', 'openai'] as const) {
-            const config = await LlmConfig.findOne({ where: { provider: tipo, ativo: true } })
-            add(tipo, config?.get('api_key') as string | undefined)
-        }
+        // Mesma regra que a tela Config. LLMs mostra: primeiro o modelo padrão (se for Gemini/OpenAI,
+        // uma chave serve para respostas e voz); depois os outros Gemini/OpenAI ativos, na ordem da lista.
+        const configs = await LlmConfig.findAll({
+            where: { provider: ['gemini', 'openai'], ativo: true },
+            order: [['padrao', 'DESC'], ['created_at', 'ASC']],
+        })
+        for (const c of configs) add(c.get('provider') as Provedor['tipo'], c.get('api_key') as string | undefined)
         add('gemini', process.env['GEMINI_API_KEY'])
         add('openai', process.env['OPENAI_API_KEY'])
         return lista
