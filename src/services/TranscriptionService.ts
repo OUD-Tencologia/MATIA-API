@@ -32,6 +32,11 @@ export function classificarFalha(error: any): Falha {
   return 'unavailable'
 }
 
+/** Mascara chaves de API que os provedores repetem nas mensagens de erro (OpenAI "sk-…", Google "AIza…"). */
+export function semChaves(texto: string): string {
+  return texto.replace(/\b(sk-[A-Za-z0-9_*-]{6,}|AIza[A-Za-z0-9_-]{10,})/g, '[chave oculta]')
+}
+
 /** Mensagem para o usuário conforme a falha mais relevante (cota > chave > fora do ar). */
 function mensagemDaFalha(falha: Falha, provedores: string): string {
   if (falha === 'quota') {
@@ -97,7 +102,7 @@ export class TranscriptionService {
                 const falha = classificarFalha(error)
                 falhas.push({ tipo: provedor.tipo, falha })
                 // Só o tipo e a mensagem do provedor: nunca a chave nem o áudio
-                log.warn('[TranscriptionService] Provedor falhou', { provider: provedor.tipo, reason: falha, detail: String(error?.message ?? error).slice(0, 300) })
+                log.warn('[TranscriptionService] Provedor falhou', { provider: provedor.tipo, reason: falha, detail: semChaves(String(error?.message ?? error)).slice(0, 300) })
             }
         }
 

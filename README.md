@@ -9,6 +9,7 @@ API REST desenvolvida com **Fastify + TypeScript** para o sistema **Matia Legal 
 - [Tecnologias](#-tecnologias)
 - [Bibliotecas](#-bibliotecas)
 - [Funcionalidades](#-funcionalidades)
+- [Documentos Word, templates e assinatura](#-documentos-word-templates-e-assinatura)
 - [Segurança](#-segurança)
 - [Instalação](#-instalação)
 - [Variáveis de Ambiente](#-variáveis-de-ambiente)
@@ -96,6 +97,39 @@ API REST desenvolvida com **Fastify + TypeScript** para o sistema **Matia Legal 
 - ✅ Logs de atividade e auditoria
 - ✅ Documentação automática (Swagger/OpenAPI)
 - ✅ Migrations de banco de dados
+- ✅ Geração de documentos Word (DOCX) a partir das respostas do chat, no papel timbrado do usuário
+- ✅ Templates (upload de .docx ou formulário guiado com 5 layouts e escolha de fontes)
+- ✅ Assinatura do advogado (texto + imagem opcional) inserida no fecho do documento
+- ✅ Textos prontos e atalhos de peças (da plataforma e do usuário)
+- ✅ "Meus Documentos": histórico com busca, filtros, renomear e excluir
+- ✅ Pergunta por voz (transcrição com Gemini ou OpenAI, com troca automática de provedor)
+
+---
+
+## 📄 Documentos Word, templates e assinatura
+
+Funcionalidades da spec `001-docx-template-signature` (detalhes em `specs/001-docx-template-signature/`).
+
+| Rota | O que faz |
+|------|-----------|
+| `/api/document-templates` | Templates do usuário: upload de `.docx` (≤ 10 MB) ou formulário guiado (layouts `classic`, `side_band`, `centered`, `top_band`, `footer_band`), padrão, duplicar, excluir |
+| `/api/signature` | Assinatura: nome, qualificação, OAB/UF, cidade, fecho e imagem PNG/JPG (≤ 1 MB) |
+| `/api/text-snippets` | Textos prontos (`snippet`) e atalhos de peças (`shortcut`); itens da plataforma (`owner_id` nulo) só o SUPER-ADMIN altera |
+| `/api/generated-documents` | Sugestão (janela "Gerar Word"), geração, lista paginada ("Meus Documentos"), renomear, excluir, URL de download (15 min) |
+| `/api/chat/transcribe` | Transcreve a pergunta falada; responde 503 `TRANSCRIPTION_UNAVAILABLE` explicando a causa (chave, cota) |
+
+**Fluxo de geração** (`GeneratedDocumentService.generate`, caminho único do botão "Gerar Word" e do pedido por texto no chat):
+
+1. Escolhe a resposta da IA (a selecionada ou a última peça da conversa) e o tipo de peça (`LegalDocTypeDetector`).
+2. Resolve o template: o escolhido, o padrão do usuário ou o Modelo MATIA (A4, margens ABNT, Arial 12).
+3. Monta o corpo a partir do markdown, aplica o fecho (cidade, data por extenso em `APP_TIMEZONE`, assinatura e imagem) e compõe no template (`docx/DocumentAssembler`).
+4. Salva no MinIO em `users/{userId}/generated/{id}.docx`, registra em `generated_documents` e devolve uma URL assinada.
+
+**Armazenamento (MinIO)**: tudo do usuário fica sob `users/{userId}/` (`templates/`, `signature/`, `generated/`). Excluir um usuário apaga esse prefixo (e `avatars/{userId}/`) antes do registro; os registros dependentes saem em cascata. Excluir uma conversa apaga os documentos gerados nela.
+
+**Isolamento**: toda consulta filtra pelo dono do token; item de outro usuário responde `404`. Empresa suspensa recebe `403 COMPANY_SUSPENDED` nas operações de escrita e geração.
+
+**Textos da plataforma**: a migration `20261127100500-seed-platform-text-snippets` insere 12 textos e 6 atalhos (idempotente; não sobrescreve edições do SUPER-ADMIN).
 
 ---
 
@@ -196,6 +230,32 @@ CHAT_RATE_LIMIT_WINDOW=1m
 # Feature Flags
 ENABLE_STREAMING=false
 ENABLE_RAG=false
+
+# RAG (Api-Rag-Matia)
+MATIA_RAG_BASE_URL=http://localhost:4001
+MATIA_RAG_API_KEY=
+# Envia o tipo de peça (contestacao, peticao_inicial...) ao RAG no /ask. Ligar só quando o RAG aceitar o campo.
+MATIA_RAG_SEND_DOCUMENT_TYPE=false
+
+# Documentos: fuso das datas por extenso ("Cuiabá, 3 de dezembro de 2026")
+APP_TIMEZONE=America/Cuiaba
+
+# Pergunta por voz: usa a chave de um modelo Gemini/OpenAI ativo em Config. LLMs;
+# sem isso (ou se falhar), tenta GEMINI_API_KEY e depois OPENAI_API_KEY
+GEMINI_API_KEY=
+TRANSCRIBE_GEMINI_MODEL=gemini-2.5-flash
+TRANSCRIBE_OPENAI_MODEL=whisper-1
+
+# MinIO (arquivos de templates, assinaturas e documentos gerados)
+MINIO_ENDPOINT=localhost
+MINIO_PORT=9000
+MINIO_USE_SSL=false
+MINIO_ROOT_USER=
+MINIO_ROOT_PASSWORD=
+MINIO_BUCKET=matia-documentos
+MINIO_PUBLIC_HOST=localhost
+MINIO_PUBLIC_PORT=9000
+MINIO_PUBLIC_USE_SSL=false
 ```
 
 ---

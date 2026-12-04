@@ -3,6 +3,10 @@ import type { CreateUserDTO, UpdateUserDTO, UserResponseDTO } from '../dtos/User
 import { UserNotFoundError, DuplicateEmailError } from '../errors/errors.js';
 import Profile from '../models/profile.js';
 import bcrypt from 'bcryptjs'
+import { MinioService } from './Minioservice.js';
+import { Logger } from '../utils/logger.js';
+
+const log = new Logger();
 
 export class ProfileService {
 
@@ -92,8 +96,18 @@ export class ProfileService {
      * 🗑️ EXCLUIR (🌟 Injetado role e tipagem null)
      */
     static async excluir(id: string, role: string, empresaId: string | null): Promise<void> {
+        // Mesmo escopo da exclusão: ADMIN só alcança usuários da própria empresa
+        const usuario = await UserRepository.findByIdAndEmpresa(id, role, empresaId);
+        if (!usuario) throw new UserNotFoundError();
+
+        // FR-037: arquivos primeiro (templates, assinatura, documentos gerados e foto).
+        // Se o armazenamento falhar, a exclusão para aqui e pode ser repetida, sem deixar órfãos.
+        const removidos = (await MinioService.deletePrefix(`users/${id}/`)) + (await MinioService.deletePrefix(`avatars/${id}/`));
+
+        // Registros: templates, assinatura, textos prontos e documentos saem em cascata (R14)
         const rows = await UserRepository.delete(id, role, empresaId);
         if (rows === 0) throw new UserNotFoundError();
+        log.info('[ProfileService] Usuário excluído com seus arquivos', { userId: id, files: removidos });
     }
 
     /**

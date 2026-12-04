@@ -1,10 +1,17 @@
-import { expect, it, beforeAll, describe, afterAll } from 'vitest'
+import { expect, it, beforeAll, describe, afterAll, vi } from 'vitest'
+
+vi.mock('../src/services/Minioservice.js', async () => (await import('./helpers/minioMock.js')).minioModuleMock)
+
 import Fastify from 'fastify'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import fastifyJwt from '@fastify/jwt'
 import sequelize from './helpers/registerAllModels.js'
 import profileRoutes from '../src/routes/profileRoutes.js'
 import Profile from '../src/models/profile.js'
+import DocumentTemplate from '../src/models/DocumentTemplate.js'
+import UserSignature from '../src/models/UserSignature.js'
+import TextSnippet from '../src/models/TextSnippet.js'
+import { minioStore } from './helpers/minioMock.js'
 
 // Hoje /profile é multi-tenant: toda rota exige autenticação, e o Controller
 // lê `role`/`empresa_id` do token para decidir o que o usuário pode ver/criar
@@ -165,19 +172,32 @@ describe('ProfileRoutes - Testes de Integração', () => {
   })
 
   describe('DELETE /profile/:id', () => {
-    it('deve deletar o perfil com sucesso', async () => {
-      const response = await app.inject({
-        method: 'DELETE',
-        url: `/profile/${createdUserID}`,
-        headers: {
-          authorization: `Bearer ${adminToken}`,
-        },
-      })
+    it('remove os arquivos do usuário no MinIO e os registros dele (FR-037), sem tocar nos de outros', async () => {
+      const arquivo = (k: string) => minioStore.set(k, { buffer: Buffer.from('x'), contentType: 'application/octet-stream' })
+      arquivo(`users/${createdUserID}/templates/t1/a.docx`)
+      arquivo(`users/${createdUserID}/signature/assinatura.png`)
+      arquivo(`users/${createdUserID}/generated/d1.docx`)
+      arquivo(`avatars/${createdUserID}/foto.jpg`)
+      arquivo('users/outro-usuario/generated/d2.docx')
+      await DocumentTemplate.create({ owner_id: createdUserID, name: 'T', source: 'upload', storage_key: `users/${createdUserID}/templates/t1/a.docx`, file_size: 1 } as any)
+      await UserSignature.create({ owner_id: createdUserID, display_name: 'Fulano', qualification: 'Advogado', oab_number: '12345', oab_uf: 'MT' } as any)
+      await TextSnippet.create({ owner_id: createdUserID, kind: 'snippet', category: 'Fechos', title: 'Meu fecho', content: 'x' } as any)
 
+      const response = await app.inject({ method: 'DELETE', url: `/profile/${createdUserID}`, headers: { authorization: `Bearer ${adminToken}` } })
       expect(response.statusCode).toBe(204)
+      expect([...minioStore.keys()].filter((k) => k.includes(createdUserID))).toEqual([])
+      expect(minioStore.has('users/outro-usuario/generated/d2.docx')).toBe(true)
+      expect(await Profile.findByPk(createdUserID)).toBeNull()
+      expect(await DocumentTemplate.count({ where: { owner_id: createdUserID } })).toBe(0)
+      expect(await UserSignature.count({ where: { owner_id: createdUserID } })).toBe(0)
+      expect(await TextSnippet.count({ where: { owner_id: createdUserID } })).toBe(0)
+    })
 
-      const userAfterDelete = await Profile.findByPk(createdUserID)
-      expect(userAfterDelete).toBeNull()
+    it('usuário inexistente → 404, sem apagar arquivos', async () => {
+      minioStore.set('users/00000000-0000-4000-8000-000000000000/x.docx', { buffer: Buffer.from('x'), contentType: 'x' })
+      const response = await app.inject({ method: 'DELETE', url: '/profile/00000000-0000-4000-8000-000000000000', headers: { authorization: `Bearer ${adminToken}` } })
+      expect(response.statusCode).toBe(404)
+      expect(minioStore.has('users/00000000-0000-4000-8000-000000000000/x.docx')).toBe(true)
     })
 
     it('Deve retornar erro 401 ao tentar acessar sem token', async () => {

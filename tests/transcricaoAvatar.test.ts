@@ -9,7 +9,7 @@ vi.mock('../src/services/Minioservice.js', () => ({
 }))
 vi.mock('../src/models/LlmConfig.js', () => ({ default: { findOne: vi.fn(async () => null) } }))
 
-import { TranscriptionService, classificarFalha } from '../src/services/TranscriptionService.js'
+import { TranscriptionService, classificarFalha, semChaves } from '../src/services/TranscriptionService.js'
 import { AvatarService, ARQUIVO_AVATAR } from '../src/services/AvatarService.js'
 import { AvatarController } from '../src/controllers/AvatarController.js'
 import { createMockReply } from './helpers/mockReply.js'
@@ -49,6 +49,12 @@ describe('TranscriptionService', () => {
     expect(classificarFalha({ status: 429, code: 'insufficient_quota', message: 'You exceeded your current quota' })).toBe('quota')
     expect(classificarFalha({ message: 'RESOURCE_EXHAUSTED' })).toBe('quota')
     expect(classificarFalha({ status: 503, message: 'Service Unavailable' })).toBe('unavailable')
+  })
+
+  it('mascara chaves de API nas mensagens dos provedores antes de logar', () => {
+    expect(semChaves('Incorrect API key provided: sk-proj-abc123********xyz9. You can find')).toBe('Incorrect API key provided: [chave oculta]. You can find')
+    expect(semChaves('key=AIzaSyD-1234567890abcdef invalid')).toBe('key=[chave oculta] invalid')
+    expect(semChaves('API key not valid.')).toBe('API key not valid.')
   })
 
   describe('com mais de um provedor', () => {

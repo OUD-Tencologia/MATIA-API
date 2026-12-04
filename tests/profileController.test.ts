@@ -1,4 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { vi, describe, it, expect, beforeAll, afterAll } from 'vitest'
+
+// A exclusão de usuário apaga os arquivos dele no MinIO (FR-037): armazenamento em memória
+vi.mock('../src/services/Minioservice.js', async () => (await import('./helpers/minioMock.js')).minioModuleMock)
 import type { FastifyRequest } from 'fastify'
 import sequelize from './helpers/registerAllModels.js'
 import { ProfileController } from '../src/controllers/ProfileController.js'
