@@ -100,9 +100,18 @@ export class ProfileService {
         const usuario = await UserRepository.findByIdAndEmpresa(id, role, empresaId);
         if (!usuario) throw new UserNotFoundError();
 
-        // FR-037: arquivos primeiro (templates, assinatura, documentos gerados e foto).
+        // FR-037: arquivos primeiro (templates, assinatura, documentos gerados, foto e PDFs do chat).
         // Se o armazenamento falhar, a exclusão para aqui e pode ser repetida, sem deixar órfãos.
-        const removidos = (await MinioService.deletePrefix(`users/${id}/`)) + (await MinioService.deletePrefix(`avatars/${id}/`));
+        const empresaDoUsuario = usuario.get('empresa_id') as string | null;
+        const prefixos = [
+            `users/${id}/`,
+            `avatars/${id}/`,
+            // PDFs do chat: pdfs/{empresa ou super-admin}/{usuário}/ (pasta da época em que foram gerados)
+            `pdfs/super-admin/${id}/`,
+            ...(empresaDoUsuario ? [`pdfs/${empresaDoUsuario}/${id}/`] : []),
+        ];
+        let removidos = 0;
+        for (const prefixo of prefixos) removidos += await MinioService.deletePrefix(prefixo);
 
         // Registros: templates, assinatura, textos prontos e documentos saem em cascata (R14)
         const rows = await UserRepository.delete(id, role, empresaId);

@@ -125,7 +125,7 @@ Funcionalidades da spec `001-docx-template-signature` (detalhes em `specs/001-do
 3. Monta o corpo a partir do markdown, aplica o fecho (cidade, data por extenso em `APP_TIMEZONE`, assinatura e imagem) e compõe no template (`docx/DocumentAssembler`).
 4. Salva no MinIO em `users/{userId}/generated/{id}.docx`, registra em `generated_documents` e devolve uma URL assinada.
 
-**Armazenamento (MinIO)**: tudo do usuário fica sob `users/{userId}/` (`templates/`, `signature/`, `generated/`). Excluir um usuário apaga esse prefixo (e `avatars/{userId}/`) antes do registro; os registros dependentes saem em cascata. Excluir uma conversa apaga os documentos gerados nela.
+**Armazenamento (MinIO)**: tudo do usuário fica sob `users/{userId}/` (`templates/`, `signature/`, `generated/`). Excluir um usuário apaga esse prefixo, `avatars/{userId}/` e os PDFs do chat (`pdfs/{empresa ou super-admin}/{userId}/`) antes do registro; os registros dependentes saem em cascata. Excluir uma conversa apaga os documentos gerados nela.
 
 **Isolamento**: toda consulta filtra pelo dono do token; item de outro usuário responde `404`. Empresa suspensa recebe `403 COMPANY_SUSPENDED` nas operações de escrita e geração.
 

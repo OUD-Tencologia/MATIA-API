@@ -11,6 +11,7 @@ import Profile from '../src/models/profile.js'
 import DocumentTemplate from '../src/models/DocumentTemplate.js'
 import UserSignature from '../src/models/UserSignature.js'
 import TextSnippet from '../src/models/TextSnippet.js'
+import Company from '../src/models/company.js'
 import { minioStore } from './helpers/minioMock.js'
 
 // Hoje /profile é multi-tenant: toda rota exige autenticação, e o Controller
@@ -178,7 +179,9 @@ describe('ProfileRoutes - Testes de Integração', () => {
       arquivo(`users/${createdUserID}/signature/assinatura.png`)
       arquivo(`users/${createdUserID}/generated/d1.docx`)
       arquivo(`avatars/${createdUserID}/foto.jpg`)
+      arquivo(`pdfs/super-admin/${createdUserID}/abc-resposta.pdf`)
       arquivo('users/outro-usuario/generated/d2.docx')
+      arquivo('pdfs/super-admin/outro-usuario/x.pdf')
       await DocumentTemplate.create({ owner_id: createdUserID, name: 'T', source: 'upload', storage_key: `users/${createdUserID}/templates/t1/a.docx`, file_size: 1 } as any)
       await UserSignature.create({ owner_id: createdUserID, display_name: 'Fulano', qualification: 'Advogado', oab_number: '12345', oab_uf: 'MT' } as any)
       await TextSnippet.create({ owner_id: createdUserID, kind: 'snippet', category: 'Fechos', title: 'Meu fecho', content: 'x' } as any)
@@ -187,10 +190,27 @@ describe('ProfileRoutes - Testes de Integração', () => {
       expect(response.statusCode).toBe(204)
       expect([...minioStore.keys()].filter((k) => k.includes(createdUserID))).toEqual([])
       expect(minioStore.has('users/outro-usuario/generated/d2.docx')).toBe(true)
+      expect(minioStore.has('pdfs/super-admin/outro-usuario/x.pdf')).toBe(true)
       expect(await Profile.findByPk(createdUserID)).toBeNull()
       expect(await DocumentTemplate.count({ where: { owner_id: createdUserID } })).toBe(0)
       expect(await UserSignature.count({ where: { owner_id: createdUserID } })).toBe(0)
       expect(await TextSnippet.count({ where: { owner_id: createdUserID } })).toBe(0)
+    })
+
+    it('usuário de empresa: apaga também os PDFs da pasta da empresa', async () => {
+      const empresa = await Company.create({ name: 'Escritório PDF', code: 'PDF1', cnpj: '11222333000181', email: 'pdf@escritorio.com', phone: '6533334444', plano: 'basico' } as any)
+      const empresaId = empresa.get('id') as string
+      const u = await Profile.create({
+        nome: 'Usuário Empresa', email: 'empresa.pdf@email.com', cpf: '11144477735', telefone: '11911112222',
+        data_nascimento: '1990-01-01', profile_password: 'x', role: 'USER', status: 'ativo', empresa_id: empresaId,
+      } as any)
+      const id = u.get('id') as string
+      minioStore.set(`pdfs/${empresaId}/${id}/a.pdf`, { buffer: Buffer.from('x'), contentType: 'application/pdf' })
+      minioStore.set(`pdfs/${empresaId}/colega/b.pdf`, { buffer: Buffer.from('x'), contentType: 'application/pdf' })
+      const res = await app.inject({ method: 'DELETE', url: `/profile/${id}`, headers: { authorization: `Bearer ${adminToken}` } })
+      expect(res.statusCode).toBe(204)
+      expect(minioStore.has(`pdfs/${empresaId}/${id}/a.pdf`)).toBe(false)
+      expect(minioStore.has(`pdfs/${empresaId}/colega/b.pdf`)).toBe(true)
     })
 
     it('usuário inexistente → 404, sem apagar arquivos', async () => {
