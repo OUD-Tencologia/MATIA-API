@@ -6,6 +6,7 @@
   "scripts": {
     "migrate": "tsx scripts/runMigrations.ts",
     "build": "./node_modules/.bin/tsc",
+    "lint": "biome lint src tests",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
     "dev:local": "bash scripts/dev-local.sh",

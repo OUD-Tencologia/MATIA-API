@@ -122,6 +122,10 @@ await fastify.register(fastifyEnv, {
       MINIO_PUBLIC_HOST: { type: 'string' },
       MINIO_PUBLIC_PORT: { type: 'number' },
       MINIO_PUBLIC_USE_SSL: { type: 'boolean' },
+      // Spec 004: origens permitidas no CORS (lista separada por vírgula; vazia = só a mesma origem)
+      CORS_ORIGINS: { type: 'string', default: '' },
+      // Spec 004: proxies confiáveis para o IP real do cliente (nº de saltos ou IPs/CIDR; vazio = nenhum)
+      TRUST_PROXY: { type: 'string', default: '' },
     },
   },
   dotenv: true,
