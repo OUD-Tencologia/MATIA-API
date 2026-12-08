@@ -35,6 +35,8 @@ export interface UserResponseDTO extends Omit<CreateUserDTO, 'profile_password'>
     total_consultas: number;
     total_tokens: number;
     total_custo_brl: number;
+    /** Consultas cujo custo o RAG ainda não informou (fora de total_custo_brl) — spec 003 */
+    consultas_custo_pendente: number;
     two_factor_enabled: boolean;
     /** Spec 001: gerar o Word direto, sem a janela de confirmação */
     docx_skip_confirmation: boolean;

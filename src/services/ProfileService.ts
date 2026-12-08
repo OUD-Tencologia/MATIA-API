@@ -1,12 +1,29 @@
 import { UserRepository } from '../repositories/UserRepository.js';
 import type { CreateUserDTO, UpdateUserDTO, UserResponseDTO } from '../dtos/UserDTO.js';
-import { UserNotFoundError, DuplicateEmailError } from '../errors/errors.js';
+import { UserNotFoundError, DuplicateEmailError, ForbiddenError } from '../errors/errors.js';
 import Profile from '../models/profile.js';
 import bcrypt from 'bcryptjs'
 import { MinioService } from './Minioservice.js';
 import { Logger } from '../utils/logger.js';
 
 const log = new Logger();
+
+/**
+ * Contadores de consumo só mudam pelos fluxos de IA, uma vez por operação (spec 003, FR-014):
+ * nunca por cadastro ou edição de perfil.
+ */
+/** Só SUPER-ADMIN atribui o papel SUPER-ADMIN (um ADMIN não promove ninguém, nem a si mesmo, além de ADMIN). */
+function exigirPodeAtribuirPapel(papelDeQuemFaz: string, papelNovo: string | undefined) {
+    if (papelNovo === 'SUPER-ADMIN' && papelDeQuemFaz !== 'SUPER-ADMIN') {
+        throw new ForbiddenError('Só o super administrador pode atribuir o papel de super administrador.');
+    }
+}
+
+function semContadores<T extends object>(data: T): T {
+    const { total_consultas, total_tokens, total_custo_brl, consultas_custo_pendente, ...resto } = data as Record<string, unknown>;
+    void total_consultas; void total_tokens; void total_custo_brl; void consultas_custo_pendente;
+    return resto as T;
+}
 
 export class ProfileService {
 
@@ -32,7 +49,9 @@ export class ProfileService {
             primeiro_acesso: data.primeiro_acesso,
             total_consultas: data.total_consultas || 0,
             total_tokens: Number(data.total_tokens) || 0, // Garante que BigInt vire Number para o JSON
+            // Soma só dos custos conhecidos; as consultas com custo ainda desconhecido são contadas à parte
             total_custo_brl: Number(data.total_custo_brl) || 0,
+            consultas_custo_pendente: Number(data.consultas_custo_pendente) || 0,
             two_factor_enabled: !!data.two_factor_enabled,
             docx_skip_confirmation: !!data.docx_skip_confirmation
         };
@@ -61,7 +80,9 @@ export class ProfileService {
     /**
      * ➕ CADASTRAR
      */
-    static async cadastrar(data: CreateUserDTO, empresaIdLogada: string | null): Promise<UserResponseDTO> {
+    static async cadastrar(data: CreateUserDTO, empresaIdLogada: string | null, papelDeQuemFaz: string): Promise<UserResponseDTO> {
+        data = semContadores(data);
+        exigirPodeAtribuirPapel(papelDeQuemFaz, data.role);
         const emailExiste = await UserRepository.findByEmail(data.email);
         if (emailExiste) throw new DuplicateEmailError(data.email);
 
@@ -81,6 +102,8 @@ export class ProfileService {
      * 📝 ATUALIZAR (🌟 Injetado role e tipagem null)
      */
     static async atualizar(id: string, role: string, empresaId: string | null, data: UpdateUserDTO): Promise<UserResponseDTO> {
+        data = semContadores(data);
+        exigirPodeAtribuirPapel(role, data.role);
         if (data.profile_password) {
             const salt = await bcrypt.genSalt(12);
             data.profile_password = await bcrypt.hash(data.profile_password, salt);

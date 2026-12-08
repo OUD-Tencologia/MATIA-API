@@ -164,28 +164,10 @@ export class UserRepository {
                 'id', 'nome', 'email', 'role', 'cpf', 'telefone',
                 'data_nascimento', 'area_juridica', 'status',
                 'creation_time', 'ultimo_acesso', 'two_factor_enabled',
-                'total_consultas', 'total_tokens', 'total_custo_brl', // <--- Campos vitais
+                'total_consultas', 'total_tokens', 'total_custo_brl', 'consultas_custo_pendente',
                 'docx_skip_confirmation', 'avatar_url'
             ]
         });
-    }
-
-    // ATUALIZAÇÃO DE ESTATÍSTICAS (Tokens e Custos)
-    static async updateStats(id: string, tokens: number, custoBrl: number): Promise<void> {
-        await Profile.increment(
-            {
-                total_tokens: tokens,
-                total_custo_brl: custoBrl,
-                total_consultas: 1
-            },
-            {
-                where: { id },
-                // Atualizamos também o último acesso para manter o perfil "vivo"
-                silent: false
-            }
-        );
-        // Atualiza a data de último acesso simultaneamente
-        await this.updateLastAccess(id);
     }
 
     // Spec 001: preferência "não perguntar novamente" ao gerar Word
