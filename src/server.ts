@@ -1,7 +1,7 @@
-import healthRoutes from './routes/healthRoutes.js'
 import './init.js';
 import cors from '@fastify/cors'
 import { corsOptions } from './config/cors.js'
+import { registerApiRoutes } from './routes/index.js'
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import swagger from '@fastify/swagger'
 import fastifyEnv from '@fastify/env'
@@ -22,19 +22,6 @@ process.env.TZ = process.env.APP_TIMEZONE || 'America/Cuiaba'
 
 // Importação da instância do Sequelize e Models
 import sequelize from './db.js'
-import loginRoutes from './routes/loginRoutes.js'
-import activityLogsRoutes from './routes/activity_logsRoutes.js'
-import conversationsRoutes from './routes/conversationRoutes.js'
-import documentsAnalysesRoutes from './routes/documents_analysisRoutes.js'
-import documentsTagsRelationsRoutes from './routes/documents_tags_relationsRoutes.js'
-import documentsTagsRoutes from './routes/documents_tagsRoutes.js'
-import documentsRoutes from './routes/documentsRoutes.js'
-import chatRoutes from './routes/chatRoutes.js'
-import chatMatiaRoutes from './routes/chatMatiaRoutes.js';
-import companyRoutes from './routes/companyRoutes.js'
-import profileRoutes from './routes/profileRoutes.js'
-import userActivityLogsRoutes from './routes/user_activity_logRoutes.js'
-import userRoleRoutes from './routes/user_roleRoutes.js'
 import {
   errorHandler,
   setupGlobalErrorHandlers,
@@ -42,11 +29,6 @@ import {
 import { helmetPlugin } from './plugins/helmet.js'
 import { cachePlugin } from './plugins/cachePlugin.js'
 import { setupAssociations } from "./models/setupAssociations.js";
-import llmConfigRoutes from "./routes/llmConfigRoutes.js";
-import generatedDocumentRoutes from './routes/generatedDocumentRoutes.js'
-import documentTemplateRoutes from './routes/documentTemplateRoutes.js'
-import signatureRoutes from './routes/signatureRoutes.js'
-import textSnippetRoutes from './routes/textSnippetRoutes.js'
 
 
 const fastify: FastifyInstance = Fastify({
@@ -193,26 +175,8 @@ await fastify.register(swagger, {
   }, // Fecha openapi
 }); // Fecha o register
 
-// --- REGISTRO DE ROTAS ---
-await fastify.register(healthRoutes, { prefix: '/api' })
-await fastify.register(loginRoutes, { prefix: '/api/auth' })
-await fastify.register(companyRoutes, { prefix: '/api/companies' })
-await fastify.register(profileRoutes, { prefix: '/api/profile' })
-await fastify.register(chatRoutes, { prefix: '/api' })
-await fastify.register(chatMatiaRoutes, { prefix: '/api' })
-await fastify.register(llmConfigRoutes, { prefix: '/api/llm-config' })
-await fastify.register(conversationsRoutes, { prefix: '/api/conversations' })
-await fastify.register(documentsRoutes, { prefix: '/api/documents' })
-await fastify.register(documentsTagsRoutes, { prefix: '/api/documents_tags' })
-await fastify.register(documentsTagsRelationsRoutes, { prefix: '/api/documents_tags_relations' })
-await fastify.register(documentsAnalysesRoutes, { prefix: '/api/documents_analyses' })
-await fastify.register(activityLogsRoutes, { prefix: '/api/activity_logs' })
-await fastify.register(userActivityLogsRoutes, { prefix: '/api/user_activity_log' })
-await fastify.register(userRoleRoutes, { prefix: '/api/user_roles' })
-await fastify.register(generatedDocumentRoutes, { prefix: '/api/generated-documents' })
-await fastify.register(documentTemplateRoutes, { prefix: '/api/document-templates' })
-await fastify.register(signatureRoutes, { prefix: '/api/signature' })
-await fastify.register(textSnippetRoutes, { prefix: '/api/text-snippets' })
+// --- REGISTRO DE ROTAS (lista única em routes/index.ts) ---
+await registerApiRoutes(fastify)
 
 await fastify.register(swaggerUi, {
   routePrefix: '/docs',

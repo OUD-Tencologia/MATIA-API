@@ -1,6 +1,6 @@
 /**
  * Documentos gerados na conversa (spec 001): aparecem em GET /:id/messages e são apagados
- * (registros + arquivos no MinIO) pelas duas rotas de exclusão de conversa.
+ * (registros + arquivos no MinIO) pela exclusão de conversa. A rota do chat antigo saiu na spec 004.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -11,7 +11,6 @@ import sequelize from './helpers/registerAllModels.js'
 import { buildTestApp, createActors, type Actors } from './helpers/authTokens.js'
 import { minioStore } from './helpers/minioMock.js'
 import conversationsRoutes from '../src/routes/conversationRoutes.js'
-import chatRoutes from '../src/routes/chatRoutes.js'
 import Conversation from '../src/models/conversation.js'
 import Messages from '../src/models/messages.js'
 import GeneratedDocument from '../src/models/GeneratedDocument.js'
@@ -39,19 +38,16 @@ async function conversaComDocumento(userId: string) {
 
 describe('Documentos gerados nas conversas', () => {
   let conv: FastifyInstance
-  let chat: FastifyInstance
   let a: Actors
 
   beforeAll(async () => {
     await sequelize.sync({ force: true })
     conv = await buildTestApp(conversationsRoutes, '/api/conversations')
-    chat = await buildTestApp(chatRoutes, '/api')
     a = await createActors(conv)
   })
 
   afterAll(async () => {
     await conv.close()
-    await chat.close()
     await sequelize.close()
   })
 
@@ -75,14 +71,6 @@ describe('Documentos gerados nas conversas', () => {
     expect(await GeneratedDocument.findByPk(c.docId)).toBeNull()
     expect(minioStore.has(c.key)).toBe(false)
     expect(await Messages.count({ where: { conversations_id: c.id } })).toBe(0)
-  })
-
-  it('DELETE /api/chat/conversation/:id usa o mesmo caminho', async () => {
-    const c = await conversaComDocumento(a.userA.id)
-    const res = await chat.inject({ method: 'DELETE', url: `/api/chat/conversation/${c.id}`, headers: a.userA.auth })
-    expect(res.statusCode).toBeLessThan(300)
-    expect(await GeneratedDocument.findByPk(c.docId)).toBeNull()
-    expect(minioStore.has(c.key)).toBe(false)
   })
 
   it('outro usuário não apaga a conversa nem os arquivos', async () => {
