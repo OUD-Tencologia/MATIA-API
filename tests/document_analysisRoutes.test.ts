@@ -7,7 +7,10 @@ import documentsAnalysisRoutes from '../src/routes/documents_analysisRoutes'
 import DocumentsAnalysis from '../src/models/documents_analysis'
 import { createProfile } from './helpers/createTestProfile.js'
 import { createConversation } from '../src/controllers/conversationController'
-import { createDocuments } from '../src/controllers/documentsController'
+import Documents from '../src/models/documents.js'
+
+// Spec 003: o CRUD genérico de documentos foi removido; a fixture cria o registro direto no model
+const createDocuments = async (req: { body: unknown }) => ({ data: (await Documents.create(req.body as any)).get({ plain: true }) as any })
 
 describe('DocumentAnalysisRoutes', () => {
   let app: FastifyInstance

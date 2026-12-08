@@ -1,87 +1,16 @@
 import type { FastifyInstance } from 'fastify'
 import * as documentsController from '../controllers/documentsController.js'
-import { authorize, adminOnly } from '../middleware/authorize.js'
 
-import {
-    createDocumentsSchema,
-    documentsParamsSchema,
-    updateDocumentsSchema,
-    uploadDocumentSchema,
-    askDocumentSchema,
-} from '../schemas/documentsSchema.js'
+import { uploadDocumentSchema, askDocumentSchema } from '../schemas/documentsSchema.js'
 
 const documentsRoutes = async (fastify: FastifyInstance) => {
 
-    // ─────────────────────────────────────────────
-    // CRUD original mantido
-    // ─────────────────────────────────────────────
-    fastify.post(
-        '/',
-        {
-            schema: {
-                tags: ['Documents'],
-                summary: 'Cria um novo documento (realiza o upload) - Admin only',
-                body: createDocumentsSchema.body,
-            },
-            preHandler: [fastify.authenticate, authorize('admin')],
-        },
-        documentsController.createDocuments
-    )
-
-    fastify.get(
-        '/:id',
-        {
-            schema: {
-                tags: ['Documents'],
-                summary: 'Busca um documento pelo seu ID',
-                params: documentsParamsSchema.params,
-            },
-            preHandler: [fastify.authenticate],
-        },
-        documentsController.getDocumentsById
-    )
-
-    fastify.get(
-        '/',
-        {
-            schema: {
-                tags: ['Documents'],
-                summary: 'Lista todos os documentos',
-            },
-            preHandler: [fastify.authenticate],
-        },
-        documentsController.getDocuments
-    )
-
-    fastify.put(
-        '/:id',
-        {
-            schema: {
-                tags: ['Documents'],
-                summary: 'Atualiza metadados de um documento existente - Admin only',
-                params: documentsParamsSchema.params,
-                body: updateDocumentsSchema.body,
-            },
-            preHandler: [fastify.authenticate, authorize('admin')],
-        },
-        documentsController.updateDocuments
-    )
-
-    fastify.delete(
-        '/:id',
-        {
-            schema: {
-                tags: ['Documents'],
-                summary: 'Deleta um documento pelo ID - Admin only',
-                params: documentsParamsSchema.params,
-            },
-            preHandler: [fastify.authenticate, adminOnly()],
-        },
-        documentsController.deleteDocuments
-    )
+    // Spec 003 (FR-030): o CRUD genérico (POST /, GET /, GET|PUT|DELETE /:id) foi removido —
+    // listava e alterava documentos de qualquer usuário. Documentos entram pelo upload e são
+    // lidos pelo histórico da própria conversa.
 
     // ─────────────────────────────────────────────
-    // NOVO: Upload de documento para o RAG
+    // Upload de documento para o RAG
     // POST /documents/upload
     // ─────────────────────────────────────────────
     fastify.post(
@@ -101,7 +30,7 @@ const documentsRoutes = async (fastify: FastifyInstance) => {
     )
 
     // ─────────────────────────────────────────────
-    // NOVO: Pergunta sobre documentos de uma conversa
+    // Pergunta sobre documentos de uma conversa
     // POST /documents/ask
     // ─────────────────────────────────────────────
     fastify.post(

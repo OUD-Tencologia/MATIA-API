@@ -300,13 +300,11 @@ matia-server-fastify-teste/
 │   │   ├── loginController.ts           # Autenticação e geração de JWT
 │   │   ├── ProfileController.ts         # CRUD de usuários (valida CPF, hash bcrypt)
 │   │   ├── chatController.ts            # Integração com LLM (OpenAI)
-│   │   ├── messagesController.ts
 │   │   ├── documentsController.ts
 │   │   ├── documents_tagsController.ts
 │   │   ├── documents_tags_relationController.ts
 │   │   ├── documents_analysisController.ts
 │   │   ├── conversationController.ts
-│   │   ├── conversation_documentsController.ts
 │   │   ├── activity_logsController.ts
 │   │   ├── user_activity_logController.ts
 │   │   └── user_roleController.ts
@@ -339,20 +337,17 @@ matia-server-fastify-teste/
 │   │   ├── loginRoutes.ts
 │   │   ├── profileRoutes.ts
 │   │   ├── chatRoutes.ts
-│   │   ├── messagesRoutes.ts
 │   │   ├── documentsRoutes.ts
 │   │   ├── documents_tagsRoutes.ts
 │   │   ├── documents_tags_relationsRoutes.ts
 │   │   ├── documents_analysisRoutes.ts
 │   │   ├── conversationRoutes.ts
-│   │   ├── conversation_documentsRoutes.ts
 │   │   ├── activity_logsRoutes.ts
 │   │   ├── user_activity_logRoutes.ts
 │   │   └── user_roleRoutes.ts
 │   ├── schemas/                         # Schemas de validação Zod / JSON Schema
 │   │   ├── profileSchema.ts
 │   │   ├── chatSchema.ts
-│   │   ├── messagesSchema.ts
 │   │   ├── documentsSchema.ts
 │   │   ├── documents_tagsSchema.ts
 │   │   ├── documents_tags_relationSchema.ts
@@ -460,21 +455,17 @@ O `chatController.ts` delega para `services/llmService.ts`, que constrói o hist
 | `PUT` | `/api/user_roles/user-role/:id` | Atualizar função |
 | `DELETE` | `/api/user_roles/user-role/:id` | Deletar função |
 
-#### Messages (Mensagens)
-| Método | Rota | Descrição |
-|--------|------|-----------|
-| `POST` | `/api/messages/messages` | Criar mensagem |
-| `GET` | `/api/messages/messages/:id` | Buscar mensagem |
-| `PUT` | `/api/messages/messages/:id` | Atualizar mensagem |
-| `DELETE` | `/api/messages/messages/:id` | Deletar mensagem |
+#### Mensagens
+As mensagens são lidas pelo histórico da própria conversa (`GET /api/conversations/:id/messages`, só o dono).
+O CRUD genérico `/api/messages` foi removido na spec 003 (expunha mensagens de qualquer usuário).
 
-#### Documents (Documentos)
+#### Documents (Documentos para análise)
 | Método | Rota | Descrição |
 |--------|------|-----------|
-| `POST` | `/api/documents/documents` | Upload de documento |
-| `GET` | `/api/documents/documents/:id` | Buscar documento |
-| `PUT` | `/api/documents/documents/:id` | Atualizar documento |
-| `DELETE` | `/api/documents/documents/:id` | Deletar documento |
+| `POST` | `/api/documents/upload` | Envia um documento (PDF, TXT, PNG ou JPEG) para análise e vincula à conversa |
+| `POST` | `/api/documents/ask` | Pergunta sobre os documentos de uma conversa do próprio usuário |
+
+O CRUD genérico de `/api/documents` e as rotas `/api/conversation_documents` foram removidos na spec 003.
 
 #### Documents Tags (Tags)
 | Método | Rota | Descrição |

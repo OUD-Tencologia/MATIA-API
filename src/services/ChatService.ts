@@ -5,7 +5,7 @@ import { ChatRepository } from '../repositories/ChatRepository.js';
 import { ConversationRepository } from '../repositories/ConversationRepository.js';
 import { MinioService } from '../services/Minioservice.js';
 import { PdfService } from '../services/PdfService.js';
-import { InternalServerError, NotFoundError, RagRequestRejectedError } from '../errors/errors.js';
+import { AiConfigMissingError, InternalServerError, NotFoundError, RagRequestRejectedError } from '../errors/errors.js';
 import { AppError } from '../errors/appError.js';
 import { CompanyAccessGuard } from './CompanyAccessGuard.js';
 import type { AskQuestionDTO, ChatResponseDTO, DocumentOfferDTO } from "../dtos/ChatDTO.js";
@@ -72,7 +72,7 @@ export class ChatService {
 
             // 3. Buscar a IA Padrão
             const config = await LlmConfigRepository.findPadrao();
-            if (!config) throw new Error('Nenhuma configuração de Inteligência Artificial ativa foi encontrada no sistema.');
+            if (!config) throw new AiConfigMissingError();
 
             // 5. Histórico da conversa (contexto) e depois salvar a pergunta no banco
             const chatHistory = await this.montarHistorico(conversaInformada, userId);

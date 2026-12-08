@@ -5,30 +5,6 @@ import Conversation from '../models/conversation.js'
 export class DocumentRepository {
 
     // ─────────────────────────────────────────────
-    // CRUD base
-    // ─────────────────────────────────────────────
-    static async create(payload: any) {
-        return await Documents.create(payload)
-    }
-
-    static async findById(id: string) {
-        return await Documents.findByPk(id)
-    }
-
-    static async findAll() {
-        return await Documents.findAll()
-    }
-
-    static async update(id: string, payload: any) {
-        const [updatedRows] = await Documents.update(payload, { where: { id } })
-        return updatedRows
-    }
-
-    static async delete(id: string) {
-        return await Documents.destroy({ where: { id } })
-    }
-
-    // ─────────────────────────────────────────────
     // Salvar documento do RAG e vincular à conversa
     // Se o documento já foi indexado pelo usuário, reutiliza
     // minioPath: caminho do arquivo no MinIO (storage_path)

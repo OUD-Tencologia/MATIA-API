@@ -8,7 +8,8 @@ import { ChatRepository } from '../repositories/ChatRepository.js'
 import { DocumentRepository } from '../repositories/DocumentRepository.js'
 import { MinioService } from "../services/Minioservice.js"
 import { PdfService } from "../services/PdfService.js"
-import { InternalServerError, DocumentNotFoundError } from '../errors/errors.js'
+import { AiConfigMissingError, BusinessRuleError, InternalServerError, NotFoundError } from '../errors/errors.js'
+import { ConversationRepository } from '../repositories/ConversationRepository.js'
 import type { UploadDocumentDTO, AskDocumentDTO, UploadDocumentResponseDTO, AskDocumentResponseDTO } from '../dtos/DocumentDTO.js'
 import * as http from 'node:http'
 import { ragBaseUrl } from '../config/rag.js'
@@ -23,38 +24,6 @@ const httpAgents = {
 export class DocumentService {
 
     // ─────────────────────────────────────────────
-    // CRUD base
-    // ─────────────────────────────────────────────
-    static async create(payload: any) {
-        const created = await DocumentRepository.create(payload)
-        return created.toJSON()
-    }
-
-    static async findById(id: string) {
-        const item = await DocumentRepository.findById(id)
-        if (!item) throw new DocumentNotFoundError()
-        return item.toJSON()
-    }
-
-    static async findAll() {
-        const items = await DocumentRepository.findAll()
-        return items.map((i: any) => i.toJSON())
-    }
-
-    static async update(id: string, payload: any) {
-        const updatedRows = await DocumentRepository.update(id, payload)
-        if (updatedRows === 0) throw new DocumentNotFoundError()
-        const updated = await DocumentRepository.findById(id)
-        return updated?.toJSON()
-    }
-
-    static async delete(id: string) {
-        const deleted = await DocumentRepository.delete(id)
-        if (deleted === 0) throw new DocumentNotFoundError()
-        return true
-    }
-
-    // ─────────────────────────────────────────────
     // 1. UPLOAD DE DOCUMENTO
     // ─────────────────────────────────────────────
     static async uploadDocumento(
@@ -66,7 +35,11 @@ export class DocumentService {
         userId: string
     ): Promise<UploadDocumentResponseDTO> {
         try {
+            // Ordem (spec 003, FR-021): empresa ativa → posse da conversa → armazenamento/RAG
             const { companyId } = await CompanyAccessGuard.assertActive(userId)
+            if (dto.conversation_id && !(await ConversationRepository.findOwned(dto.conversation_id, userId))) {
+                throw new NotFoundError('Conversa', dto.conversation_id)
+            }
 
             const minioPath = await MinioService.uploadBuffer(fileBuffer, originalName, mimeType, userId, companyId)
             console.log(`[DocumentService] Arquivo salvo no MinIO: ${minioPath}`)
@@ -141,20 +114,21 @@ export class DocumentService {
         userId: string
     ): Promise<AskDocumentResponseDTO> {
         try {
+            // Ordem (spec 003, FR-021): empresa ativa → posse da conversa → configuração → RAG
             const { companyId } = await CompanyAccessGuard.assertActive(userId)
 
-            const config = await LlmConfigRepository.findPadrao()
-            if (!config) throw new Error('Nenhuma configuração de IA ativa encontrada.')
+            // Conversa de outro usuário (ou inexistente): 404 sem revelar se ela existe
+            if (!(await ConversationRepository.findOwned(dto.conversation_id, userId))) {
+                throw new NotFoundError('Conversa', dto.conversation_id)
+            }
 
             const ragDocumentIds = await DocumentRepository.buscarRagDocumentIdsPorConversa(dto.conversation_id, userId)
-
-            if (ragDocumentIds === null) {
-                throw Object.assign(new Error('Conversa não encontrada ou acesso negado.'), { statusCode: 403 })
+            if (!ragDocumentIds?.length) {
+                throw new BusinessRuleError('Nenhum documento encontrado nesta conversa para responder a pergunta.')
             }
 
-            if (!ragDocumentIds.length) {
-                throw new Error('Nenhum documento encontrado nesta conversa para responder a pergunta.')
-            }
+            const config = await LlmConfigRepository.findPadrao()
+            if (!config) throw new AiConfigMissingError()
 
             // Verificar se é pedido de PDF
             const isPdf = PdfService.isPdfRequest(dto.question)

@@ -7,7 +7,10 @@ import {
 import sequelize from './helpers/registerAllModels.js'
 import type { FastifyRequest } from 'fastify'
 import { createProfile } from './helpers/createTestProfile.js'
-import { createDocuments } from '../src/controllers/documentsController.js'
+import Documents from '../src/models/documents.js'
+
+// Spec 003: o CRUD genérico de documentos foi removido; a fixture cria o registro direto no model
+const createDocuments = async (req: { body: unknown }) => ({ data: (await Documents.create(req.body as any)).get({ plain: true }) as any })
 import { createDocumentsTags } from '../src/controllers/documents_tagsController.js'
 
 describe('DocumentsTagRelation', async () => {

@@ -23,13 +23,11 @@ process.env.TZ = process.env.APP_TIMEZONE || 'America/Cuiaba'
 import sequelize from './db.js'
 import loginRoutes from './routes/loginRoutes.js'
 import activityLogsRoutes from './routes/activity_logsRoutes.js'
-import conversationDocumentsRoutes from './routes/conversation_documentsRoutes.js'
 import conversationsRoutes from './routes/conversationRoutes.js'
 import documentsAnalysesRoutes from './routes/documents_analysisRoutes.js'
 import documentsTagsRelationsRoutes from './routes/documents_tags_relationsRoutes.js'
 import documentsTagsRoutes from './routes/documents_tagsRoutes.js'
 import documentsRoutes from './routes/documentsRoutes.js'
-import messagesRoutes from './routes/messagesRoutes.js'
 import chatRoutes from './routes/chatRoutes.js'
 import chatMatiaRoutes from './routes/chatMatiaRoutes.js';
 import companyRoutes from './routes/companyRoutes.js'
@@ -216,9 +214,7 @@ await fastify.register(profileRoutes, { prefix: '/api/profile' })
 await fastify.register(chatRoutes, { prefix: '/api' })
 await fastify.register(chatMatiaRoutes, { prefix: '/api' })
 await fastify.register(llmConfigRoutes, { prefix: '/api/llm-config' })
-await fastify.register(messagesRoutes, { prefix: '/api/messages' })
 await fastify.register(conversationsRoutes, { prefix: '/api/conversations' })
-await fastify.register(conversationDocumentsRoutes, { prefix: '/api/conversation_documents' })
 await fastify.register(documentsRoutes, { prefix: '/api/documents' })
 await fastify.register(documentsTagsRoutes, { prefix: '/api/documents_tags' })
 await fastify.register(documentsTagsRelationsRoutes, { prefix: '/api/documents_tags_relations' })
