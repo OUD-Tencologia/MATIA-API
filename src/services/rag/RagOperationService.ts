@@ -39,8 +39,8 @@ const STATUS_POR_CODIGO: Partial<Record<string, number>> = {
     [ErrorCodes.UNSUPPORTED_MEDIA_TYPE]: 415,
 }
 
-export function operationRef(op: Pick<RagOperation, 'id' | 'status'>): OperationRef {
-    return { id: op.id, status: op.status }
+export function operationRef(op: Pick<RagOperation, 'id' | 'status' | 'conversation_id'>): OperationRef {
+    return { id: op.id, status: op.status, conversation_id: op.conversation_id ?? null }
 }
 
 /** Prazo depois do qual uma operação `processing` sem resposta é considerada incerta. */
@@ -80,7 +80,7 @@ export const RagOperationService = {
                     await op.reload()
                     return { mode: 'resend', op }
                 }
-                throw new OperationInProgressError({ id: op.id, status: 'processing' })
+                throw new OperationInProgressError({ ...operationRef(op), status: 'processing' })
             }
             case 'processing': {
                 // Sem resposta além do prazo (ex.: processo reiniciado no meio): trata como incerta e reenvia
@@ -109,7 +109,7 @@ export const RagOperationService = {
             if (err.operationStatus !== 'failed') {
                 log.warn('[RagOperation] falha do RAG', { operationId: op.id, status: err.operationStatus, ragHttpStatus: err.ragHttpStatus })
             }
-            throw err.error.withOperation({ id: op.id, status: err.operationStatus })
+            throw err.error.withOperation({ ...operationRef(op), status: err.operationStatus })
         }
         log.error('[RagOperation] falha interna durante a operação', err as Error, { operationId: op.id })
         await RagOperationRepository.markFailure(op.id, 'uncertain', {
@@ -118,7 +118,7 @@ export const RagOperationService = {
             ragHttpStatus: null,
         })
         throw new RagFlowError(504, ErrorCodes.OPERATION_UNCERTAIN, 'Não foi possível confirmar se a pergunta foi processada. Use "Verificar novamente".', {
-            operation: { id: op.id, status: 'uncertain' },
+            operation: { ...operationRef(op), status: 'uncertain' },
         })
     },
 }

@@ -342,6 +342,8 @@ export class RagRequestRejectedError extends AppError {
 export interface OperationRef {
   id: string
   status: 'processing' | 'completed' | 'failed' | 'retryable' | 'uncertain'
+  /** conversa da pergunta (a tela registra a conversa nova criada antes da falha) */
+  conversation_id?: string | null
 }
 
 /** Erro das rotas de IA: carrega a operação (quando existe) e o Retry-After (quando o RAG informou). */

@@ -81,6 +81,8 @@ describe.each(tabela)('RAG responde %s', (_nome, falha, http, code, estado) => {
         const erro = res.json().error
         expect(erro.code).toBe(code)
         expect(erro.details.operation).toMatchObject({ status: estado })
+        // conversa nova já criada: a tela passa a usá-la
+        expect(erro.details.operation.conversation_id).toBe((await operacao(chave))!.conversation_id)
         expect(axiosPost).toHaveBeenCalledTimes(1)
         expect(await consultas()).toBe(antes)
 
