@@ -122,6 +122,8 @@ describe('POST /api/matia/ask — Word no chat', () => {
     expect(body.conversation_id).toBe(primeira.conversation_id)
     const msg = await Messages.findByPk(body.message_id)
     expect((msg!.get('metadata') as any).kind).toBe('docx_offer')
+    expect(body.kind).toBe('docx_offer')
+    expect(body.interaction_id).toBeNull()
   })
 
   it('pedido só de Word numa conversa nova: oferta sem origem', async () => {

@@ -38,6 +38,8 @@ export interface ChatResponseDTO {
     sources: SourceDTO[];
     /** id da interação no RAG; null quando não há (ex.: oferta de Word, que não chama o RAG) */
     interaction_id: string | null;
+    /** 'docx_offer' = resposta curta a um pedido só de Word (não passou pelo RAG) */
+    kind?: 'docx_offer';
     conversation_id?: string;
     confidence?: number | null;
     risk_level?: string | null;

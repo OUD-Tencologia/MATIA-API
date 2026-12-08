@@ -249,6 +249,7 @@ export class ChatService {
             answer: resposta,
             sources: [],
             interaction_id: null,
+            kind: 'docx_offer',
             conversation_id: conversationId,
             pdf_url: null,
             message_id: mensagem.get('id') as string,
