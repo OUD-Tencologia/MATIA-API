@@ -147,7 +147,7 @@ fastify.decorate('requireSuperAdmin', async function (request, reply) {
 });
 
 // --- CONFIGURAÇÃO DE CORS (AJUSTADA PARA VPS) ---
-await fastify.register(cors, corsOptions())
+await fastify.register(cors, corsOptions(process.env['CORS_ORIGINS'], fastify.log))
 
 // --- SWAGGER/OPENAPI ---
 const isProduction = process.env.NODE_ENV === 'production';

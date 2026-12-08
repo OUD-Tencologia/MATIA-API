@@ -9,14 +9,12 @@ const { axiosPost } = vi.hoisted(() => ({ axiosPost: vi.fn() }))
 vi.mock('axios', () => ({ default: { post: axiosPost }, post: axiosPost }))
 vi.mock('../src/services/Minioservice.js', async () => (await import('./helpers/minioMock.js')).minioModuleMock)
 
-import Fastify, { type FastifyInstance } from 'fastify'
-import cors from '@fastify/cors'
+import type { FastifyInstance } from 'fastify'
 import sequelize from './helpers/registerAllModels.js'
 import { buildTestApp, createActors, type Actors } from './helpers/authTokens.js'
 import chatMatiaRoutes from '../src/routes/chatMatiaRoutes.js'
 import documentsRoutes from '../src/routes/documentsRoutes.js'
 import conversationsRoutes from '../src/routes/conversationRoutes.js'
-import { corsOptions } from '../src/config/cors.js'
 import LlmConfig from '../src/models/LlmConfig.js'
 import Conversation from '../src/models/conversation.js'
 import Documents from '../src/models/documents.js'
@@ -256,26 +254,6 @@ describe('Fontes documentais', () => {
             expect(res.body).not.toContain('rag-doc-1')
         }
         expect(axiosPost).toHaveBeenCalledTimes(1)
-    })
-})
-
-describe('CORS', () => {
-    it('preflight com Access-Control-Request-Headers: idempotency-key é permitido', async () => {
-        const f = Fastify()
-        await f.register(cors, corsOptions())
-        f.post('/api/matia/ask', async () => ({}))
-        const res = await f.inject({
-            method: 'OPTIONS',
-            url: '/api/matia/ask',
-            headers: {
-                origin: 'http://localhost:4200',
-                'access-control-request-method': 'POST',
-                'access-control-request-headers': 'content-type,authorization,idempotency-key',
-            },
-        })
-        expect(res.statusCode).toBe(204)
-        expect(String(res.headers['access-control-allow-headers']).toLowerCase()).toContain('idempotency-key')
-        await f.close()
     })
 })
 

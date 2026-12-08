@@ -142,7 +142,7 @@ Funcionalidades da spec `001-docx-template-signature` (detalhes em `specs/001-do
 |---------|-----------|--------|
 | **Helmet** | Headers HTTP de segurança (CSP, XSS, etc.) | ✅ Ativo |
 | **Rate Limiting** | 100 req/min global, 5 req/15min no login | ✅ Ativo |
-| **CORS** | Origens específicas configuradas | ✅ Ativo |
+| **CORS** | Origens vindas de `CORS_ORIGINS` | ✅ Ativo |
 | **JWT** | Autenticação stateless com tokens | ✅ Ativo |
 | **Bcrypt** | Hash de senhas com salt | ✅ Ativo |
 | **Validação CPF** | Validação de documentos brasileiros | ✅ Ativo |
@@ -150,17 +150,42 @@ Funcionalidades da spec `001-docx-template-signature` (detalhes em `specs/001-do
 
 ### Configuração de CORS
 
-Em `src/config/cors.ts` (testado em `tests/ragOperations.test.ts`): origens locais, `http://192.168.17.16`
-e o `FRONTEND_URL` do `.env`. Cabeçalhos aceitos: `Content-Type`, `Authorization`, `X-Requested-With` e
-`Idempotency-Key`; expõe `Retry-After`.
+Em `src/config/cors.ts` (testado em `tests/cors.test.ts`). As origens aceitas vêm **só** da variável
+`CORS_ORIGINS`, separadas por vírgula (espaços e barra final são ignorados). Nada fica fixo no código.
+
+- Produção: `CORS_ORIGINS=https://192.168.17.16`. O front é servido pelo mesmo endereço, então o CORS só
+  importa para origens diferentes.
+- Desenvolvimento com `ng serve`: `CORS_ORIGINS=http://localhost:4200` (o front chama `http://localhost:3002`).
+- Vazio: nenhuma origem cruzada é aceita e a API registra um aviso no log ao subir.
+
+Cabeçalhos aceitos: `Content-Type`, `Authorization`, `X-Requested-With` e `Idempotency-Key`; expõe
+`Retry-After`.
 
 ### Rate Limiting
 
-| Rota | Limite | Janela |
-|------|--------|--------|
-| Global | 100 requisições | 1 minuto |
-| Login (`/api/auth/login`) | 5 requisições | 15 minutos |
-| Registro (`/api/profile/profile`) | 3 requisições | 1 hora |
+Plugin global em `src/plugins/ratelimit.ts` (testado em `tests/rateLimit.test.ts`), contado por cliente.
+
+| Rota | Limite | Janela | Chave |
+|------|--------|--------|-------|
+| Global (toda a API, menos `GET /api/health`) | 100 requisições | 1 minuto | IP |
+| Login (`POST /api/auth/login`) | 5 | 15 minutos | IP |
+| Renovação de sessão (`POST /api/auth/refresh`) | 10 | 15 minutos | IP |
+| 2FA (`POST /api/auth/login-2fa`) | 5 | 5 minutos | IP |
+| Recuperação de senha (`POST /api/auth/forgot-password`) | 3 | 15 minutos | IP |
+| Criação de usuário pelo admin (`POST /api/profile`) | 3 | 1 hora | IP |
+| Foto do perfil (`POST /api/profile/me/avatar`) | 20 | 1 hora | IP |
+| Pergunta por voz (`POST /api/chat/transcribe`) | 30 | 1 minuto | IP |
+| Geração de Word (`POST /api/generated-documents`) | 20 | 1 minuto | usuário |
+
+Ao passar do limite, a resposta é `429` no envelope padrão (`ERR_7000`), com a mensagem em português
+("Muitas tentativas. Tente novamente em 15 minutos."), `details.retry_after_seconds` e o cabeçalho
+`Retry-After`.
+
+**IP real atrás do nginx**: a API só confia no `X-Forwarded-For` quando `TRUST_PROXY` está definido
+(`1` na VPS). O nginx (`infra/vps/nginx.conf`) **substitui** esse cabeçalho pelo endereço de quem conectou
+(`$remote_addr`), então um valor forjado pelo cliente não troca o IP. Sem `TRUST_PROXY` atrás do nginx,
+todos os clientes contariam como um só e o limite de login bloquearia todo mundo junto; com `TRUST_PROXY`
+ligado e uma requisição sem `X-Forwarded-For`, a API avisa uma vez no log.
 
 ---
 
@@ -270,6 +295,14 @@ APP_TIMEZONE=America/Cuiaba
 GEMINI_API_KEY=
 TRANSCRIBE_GEMINI_MODEL=gemini-2.5-flash
 TRANSCRIBE_OPENAI_MODEL=whisper-1
+
+# CORS: origens aceitas, separadas por vírgula (vazio = só a mesma origem, com aviso no log)
+# Produção: https://192.168.17.16 · desenvolvimento com ng serve: http://localhost:4200
+CORS_ORIGINS=http://localhost:4200
+
+# Proxies confiáveis para o IP real do cliente (rate limit): "1" atrás do nginx da VPS,
+# ou lista de IPs/CIDR. Vazio = não confia (desenvolvimento sem proxy)
+TRUST_PROXY=
 
 # MinIO (arquivos de templates, assinaturas e documentos gerados)
 MINIO_ENDPOINT=localhost
@@ -442,9 +475,10 @@ Requisição HTTP
 
 Cada rota possui um schema Zod definido em `src/schemas/`. O `fastify-type-provider-zod` integra a validação automaticamente ao ciclo de vida do Fastify, garantindo que dados inválidos sejam rejeitados antes de chegarem ao controller.
 
-### Integração com LLM (OpenAI)
+### Integração com o motor de IA
 
-O `chatController.ts` delega para `services/llmService.ts`, que constrói o histórico de mensagens e chama a API da OpenAI. O comportamento é controlado pelas variáveis `OPENAI_*` e pelas feature flags `ENABLE_STREAMING` e `ENABLE_RAG`.
+As perguntas vão para a API RAG (`/api/matia/ask` e `/api/documents/ask`), descrita na seção de integração
+acima. O chat antigo, que chamava a OpenAI direto (`chatController` + `llmService`), foi removido na spec 004.
 
 ### Banco de Dados
 
@@ -472,14 +506,6 @@ O `chatController.ts` delega para `services/llmService.ts`, que constrói o hist
 | `PUT` | `/api/profile/profile/:id` | Atualizar usuário |
 | `DELETE` | `/api/profile/profile/:id` | Deletar usuário |
 
-#### User Roles (Funções)
-| Método | Rota | Descrição |
-|--------|------|-----------|
-| `POST` | `/api/user_roles/user-role` | Criar função |
-| `GET` | `/api/user_roles/user-role/:id` | Buscar função |
-| `PUT` | `/api/user_roles/user-role/:id` | Atualizar função |
-| `DELETE` | `/api/user_roles/user-role/:id` | Deletar função |
-
 #### Mensagens
 As mensagens são lidas pelo histórico da própria conversa (`GET /api/conversations/:id/messages`, só o dono).
 O CRUD genérico `/api/messages` foi removido na spec 003 (expunha mensagens de qualquer usuário).
@@ -492,21 +518,20 @@ O CRUD genérico `/api/messages` foi removido na spec 003 (expunha mensagens de 
 
 O CRUD genérico de `/api/documents` e as rotas `/api/conversation_documents` foram removidos na spec 003.
 
-#### Documents Tags (Tags)
+#### Painel
 | Método | Rota | Descrição |
 |--------|------|-----------|
-| `POST` | `/api/documents_tags/documents-tags` | Criar tag |
-| `GET` | `/api/documents_tags/documents-tags/:id` | Buscar tag |
-| `PUT` | `/api/documents_tags/documents-tags/:id` | Atualizar tag |
-| `DELETE` | `/api/documents_tags/documents-tags/:id` | Deletar tag |
+| `GET` | `/api/dashboard?period=7d\|30d\|90d\|1y&company_id=` | Consultas, tokens e custo (ADMIN: a própria empresa; SUPER-ADMIN: todas ou uma) |
 
-#### Documents Analysis (Análises)
+#### Pergunta por voz
 | Método | Rota | Descrição |
 |--------|------|-----------|
-| `POST` | `/api/documents_analyses/documents-analyses` | Criar análise |
-| `GET` | `/api/documents_analyses/documents-analyses/:id` | Buscar análise |
-| `PUT` | `/api/documents_analyses/documents-analyses/:id` | Atualizar análise |
-| `DELETE` | `/api/documents_analyses/documents-analyses/:id` | Deletar análise |
+| `POST` | `/api/chat/transcribe` | Transcreve um áudio (multipart, campo `file`) |
+
+#### Rotas removidas na spec 004
+Os CRUDs genéricos sem conferência de dono (`/api/documents_tags`, `/api/documents_tags_relations`,
+`/api/documents_analyses`, `/api/activity_logs`, `/api/user_activity_log`, `/api/user_roles`) e o chat antigo
+(`/api/chat/message`, `/new`, `/history/:id`, `/conversations`, `/conversation/:id`) respondem `404`.
 
 #### Conversations (Conversas)
 | Método | Rota | Descrição |
@@ -515,19 +540,6 @@ O CRUD genérico de `/api/documents` e as rotas `/api/conversation_documents` fo
 | `GET` | `/api/conversations/conversations/:id` | Buscar conversa |
 | `PUT` | `/api/conversations/conversations/:id` | Atualizar conversa |
 | `DELETE` | `/api/conversations/conversations/:id` | Deletar conversa |
-
-#### Chat (IA)
-| Método | Rota | Descrição |
-|--------|------|-----------|
-| `POST` | `/api/chat` | Enviar mensagem para o LLM |
-
-#### Activity Logs (Logs de Atividade)
-| Método | Rota | Descrição |
-|--------|------|-----------|
-| `POST` | `/api/activity_logs/activity-logs` | Criar log |
-| `GET` | `/api/activity_logs/activity-logs/:id` | Buscar log |
-| `PUT` | `/api/activity_logs/activity-logs/:id` | Atualizar log |
-| `DELETE` | `/api/activity_logs/activity-logs/:id` | Deletar log |
 
 ---
 
