@@ -177,6 +177,24 @@ describe('Gestão de usuários exige administrador', () => {
         expect((await Profile.findByPk(a.userB.id))!.get('role')).toBe('ADMIN')
     })
 
+    it('ADMIN cria outro ADMIN, sempre na própria empresa (regra confirmada em 2026-12-08)', async () => {
+        await Profile.update({ role: 'ADMIN' }, { where: { id: a.userB.id } })
+        const empresaDoAdmin = (await Profile.findByPk(a.userB.id))!.get('empresa_id') as string
+        const empresaDeOutro = (await Profile.findByPk(a.userA.id))!.get('empresa_id') as string
+        const tokenAdmin = app.jwt.sign({ id: a.userB.id, role: 'ADMIN', empresa_id: empresaDoAdmin })
+        const res = await app.inject({
+            method: 'POST', url: '/api/profile', headers: { authorization: `Bearer ${tokenAdmin}` },
+            payload: {
+                nome: 'Novo Admin', email: 'novo.admin@teste.com', cpf: '70458126390', telefone: '11977776666',
+                data_nascimento: '1990-01-01', profile_password: 'segredo123', role: 'ADMIN', empresa_id: empresaDeOutro,
+            },
+        })
+        expect(res.statusCode).toBe(201)
+        const criado = await Profile.findOne({ where: { email: 'novo.admin@teste.com' } })
+        expect(criado!.get('role')).toBe('ADMIN')
+        expect(criado!.get('empresa_id')).toBe(empresaDoAdmin)
+    })
+
     it('SUPER-ADMIN continua podendo listar usuários', async () => {
         expect((await app.inject({ method: 'GET', url: '/api/profile', headers: a.superAdmin.auth })).statusCode).toBe(200)
     })
