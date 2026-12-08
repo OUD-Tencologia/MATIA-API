@@ -1,6 +1,8 @@
 import type { FastifyRequest, FastifyReply } from 'fastify'
 import { DocumentService } from '../services/DocumentService.js'
 import { successResponse } from '../utils/response.js'
+import { UnauthorizedError, ValidationError } from '../errors/errors.js'
+import { readIdempotencyKey } from '../utils/idempotencyKey.js'
 import type { AskDocumentDTO, UploadDocumentDTO } from '../dtos/DocumentDTO.js'
 
 interface JwtUser {
@@ -65,23 +67,16 @@ export const askDocument = async (
     request: FastifyRequest<{ Body: AskDocumentDTO }>,
     reply: FastifyReply
 ) => {
-  try {
-    const user = request.user as JwtUser
-    if (!user?.id) return reply.status(401).send({ error: 'Não autenticado.' })
+  const user = request.user as JwtUser
+  if (!user?.id) throw new UnauthorizedError('Não autenticado.')
 
-    const dto = request.body
+  const dto = request.body
+  if (!dto.question?.trim()) throw new ValidationError('A pergunta não pode estar vazia.')
 
-    if (!dto.question?.trim()) {
-      return reply.status(400).send({ error: 'A pergunta não pode estar vazia.' })
-    }
-
-    const response = await DocumentService.askDocumento(dto, user.id)
-    return reply.status(200).send(successResponse(response, 'Resposta gerada com sucesso'))
-  } catch (err: any) {
-    console.error('[DocumentController] Erro no ask:', err.message)
-    const statusCode = err.statusCode || 500
-    return reply.status(statusCode).send({ error: err.message || 'Erro ao processar a pergunta.' })
-  }
+  // Erros (inclusive os do RAG, com a operação anexada) seguem para o errorHandler central
+  const idempotencyKey = readIdempotencyKey(request.headers)
+  const response = await DocumentService.askDocumento(dto, user.id, { idempotencyKey, requestId: request.id })
+  return reply.status(200).send(successResponse(response, 'Resposta gerada com sucesso'))
 }
 
 export default {

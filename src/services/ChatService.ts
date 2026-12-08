@@ -1,28 +1,32 @@
-import axios from 'axios';
 import { UserRepository } from '../repositories/UserRepository.js';
-import { LlmConfigRepository } from '../repositories/LlmConfigRepository.js';
 import { ChatRepository } from '../repositories/ChatRepository.js';
 import { ConversationRepository } from '../repositories/ConversationRepository.js';
 import { MinioService } from '../services/Minioservice.js';
 import { PdfService } from '../services/PdfService.js';
-import { AiConfigMissingError, InternalServerError, NotFoundError, RagRequestRejectedError } from '../errors/errors.js';
-import { AppError } from '../errors/appError.js';
+import { NotFoundError } from '../errors/errors.js';
 import { CompanyAccessGuard } from './CompanyAccessGuard.js';
 import type { AskQuestionDTO, ChatResponseDTO, DocumentOfferDTO } from "../dtos/ChatDTO.js";
 import { GeneratedDocumentService } from './GeneratedDocumentService.js';
 import { DocxIntentDetector } from './docx/DocxIntentDetector.js';
 import { LegalDocTypeDetector } from './docx/LegalDocTypeDetector.js';
 import { Logger } from '../utils/logger.js';
-import * as http from "node:http";
-import { ragBaseUrl } from '../config/rag.js';
-import * as https from "node:https";
+import Messages from '../models/messages.js';
+import type RagOperation from '../models/RagOperation.js';
+import { RagOperationRepository } from '../repositories/RagOperationRepository.js';
+import { RagClient } from './rag/RagClient.js';
+import { runAskFlow, failAfterCall } from './rag/askFlow.js';
+import { billingDaOperacao, extractBilling, publicCost, validationOf } from './rag/ragMetadata.js';
+import { requestFingerprint } from '../utils/idempotencyKey.js';
 
 /** Quantas mensagens anteriores vão como contexto para a IA (CHAT_HISTORY_MESSAGES no .env). */
 const HISTORICO_MENSAGENS = Number(process.env['CHAT_HISTORY_MESSAGES'] || 10);
 /** Limite de caracteres por mensagem do histórico (evita estourar o contexto com respostas longas). */
 const HISTORICO_MAX_CHARS = 2000;
-/** Tempo máximo esperando o RAG (peças longas podem levar mais de um minuto). */
-const RAG_TIMEOUT_MS = Number(process.env['MATIA_RAG_TIMEOUT_MS'] || 180_000);
+/** Identificação da operação (cabeçalho Idempotency-Key) e da requisição (logs/RAG). */
+export interface AskOptions {
+    idempotencyKey: string;
+    requestId?: string;
+}
 
 const log = new Logger();
 
@@ -47,166 +51,163 @@ export class ChatService {
             .filter((m) => m.content.length > 0);
     }
 
-    static async askMatia(dto: AskQuestionDTO, userId: string): Promise<ChatResponseDTO> {
+    /**
+     * Pergunta jurídica ao RAG como operação idempotente (spec 003, US1).
+     * Ordem: empresa ativa → posse da conversa → operação (replay/reenvio/nova) → RAG.
+     */
+    static async askMatia(dto: AskQuestionDTO, userId: string, opts: AskOptions): Promise<ChatResponseDTO> {
+        const { companyId } = await CompanyAccessGuard.assertActive(userId);
+
+        // Conversa informada precisa ser do usuário (senão a pergunta iria para a conversa de outro)
+        const conversaInformada = dto.conversation_id || null;
+        if (conversaInformada && !(await ConversationRepository.findOwned(conversaInformada, userId))) {
+            throw new NotFoundError('Conversa', conversaInformada);
+        }
+
+        // Spec 001: intenção de Word, precedência Word > PDF, tipo de peça pedido
+        const pedeWord = DocxIntentDetector.isDocxRequest(dto.question);
+        const soWord = DocxIntentDetector.isOnlyDocxRequest(dto.question);
+        const isPdf = DocxIntentDetector.shouldGeneratePdf(dto.question);
+        // Tipo de peça pedido: a dica do atalho (se válida) ou o detectado na pergunta (R12)
+        const tipoPedido = LegalDocTypeDetector.isValid(dto.document_type)
+            ? dto.document_type
+            : LegalDocTypeDetector.detectFromQuestion(dto.question);
+
+        // Pedido só do arquivo: não chama o RAG — oferece o Word da última peça da conversa
+        if (soWord) return await this.responderPedidoDeWord(dto, userId, companyId, conversaInformada);
+
+        const fingerprint = requestFingerprint('ask', {
+            question: dto.question,
+            conversation_id: conversaInformada,
+            response_style: dto.response_style ?? null,
+            document_type: dto.document_type ?? null,
+        });
+
+        const resultado = await runAskFlow({
+            kind: 'ask',
+            userId,
+            companyId,
+            idempotencyKey: opts.idempotencyKey,
+            requestId: opts.requestId,
+            question: dto.question,
+            conversationId: conversaInformada,
+            fingerprint,
+            // Histórico montado ANTES de salvar a pergunta, para ela não aparecer duplicada
+            buildBody: async (config) => {
+                const corpo: Record<string, unknown> = {
+                    question: dto.question,
+                    ia: config.ia,
+                    ia_model: config.ia_model,
+                    chat_history: await this.montarHistorico(conversaInformada, userId),
+                    include_sources: true,
+                    response_style: dto.response_style || 'equilibrada',
+                    jurisdicao: 'federal',
+                };
+                // Tipo de peça para o RAG (R12): só com a flag ligada, até o RAG aceitar o campo
+                if (process.env['MATIA_RAG_SEND_DOCUMENT_TYPE'] === 'true') corpo['document_type'] = tipoPedido;
+                return corpo;
+            },
+            call: (corpo, ctx, chave) => RagClient.ask(corpo, ctx, chave),
+        });
+
+        if (resultado.mode === 'replay') return this.montarReplay(resultado.op, pedeWord);
+
+        const { op, data, body } = resultado;
         try {
-            // 1–2. Usuário existe e a empresa está ativa (SUPER-ADMIN não tem empresa)
-            const { companyId } = await CompanyAccessGuard.assertActive(userId);
+            const resposta = String(data['answer'] ?? '');
 
-            // Conversa informada precisa ser do usuário (senão a pergunta iria para a conversa de outro)
-            const conversaInformada = dto.conversation_id || null;
-            if (conversaInformada && !(await ConversationRepository.findOwned(conversaInformada, userId))) {
-                throw new NotFoundError('Conversa', conversaInformada);
-            }
-
-            // Spec 001: intenção de Word, precedência Word > PDF, tipo de peça pedido
-            const pedeWord = DocxIntentDetector.isDocxRequest(dto.question);
-            const soWord = DocxIntentDetector.isOnlyDocxRequest(dto.question);
-            const isPdf = DocxIntentDetector.shouldGeneratePdf(dto.question);
-            // Tipo de peça pedido: a dica do atalho (se válida) ou o detectado na pergunta (R12)
-            const tipoPedido = LegalDocTypeDetector.isValid(dto.document_type)
-                ? dto.document_type
-                : LegalDocTypeDetector.detectFromQuestion(dto.question);
-
-            // Pedido só do arquivo: não chama o RAG — oferece o Word da última peça da conversa
-            if (soWord) return await this.responderPedidoDeWord(dto, userId, companyId, conversaInformada);
-
-            // 3. Buscar a IA Padrão
-            const config = await LlmConfigRepository.findPadrao();
-            if (!config) throw new AiConfigMissingError();
-
-            // 5. Histórico da conversa (contexto) e depois salvar a pergunta no banco
-            const chatHistory = await this.montarHistorico(conversaInformada, userId);
-            const { conversationId } = await ChatRepository.salvarMensagemTexto(
-                userId,
-                companyId,
-                dto.question,
-                conversaInformada
-            );
-
-            // 6. Chamar o RAG
-            const payload: Record<string, unknown> = {
-                question: dto.question,
-                user_id: userId,
-                company_id: companyId || "matia-super-admin",
-                ia: config.ia,
-                ia_model: config.ia_model,
-                client_api_key: config.api_key,
-                temperature: config.temperatura,
-                max_tokens: config.max_tokens,
-                chat_history: chatHistory,
-                include_sources: true,
-                response_style: dto.response_style || "equilibrada",
-                jurisdicao: "federal"
-            };
-            // Tipo de peça para o RAG (R12): só com a flag ligada, até o RAG aceitar o campo
-            if (process.env['MATIA_RAG_SEND_DOCUMENT_TYPE'] === 'true') payload['document_type'] = tipoPedido;
-
-            const pythonResponse = await axios.post(`${ragBaseUrl()}/ask`, payload, {
-                headers: {
-                    'X-API-Key': process.env['MATIA_RAG_API_KEY'],
-                    'Content-Type': 'application/json'
-                },
-                proxy: false,
-                timeout: RAG_TIMEOUT_MS,
-                httpAgent: new http.Agent({ keepAlive: true }),
-                httpsAgent: new https.Agent({ keepAlive: true })
-            });
-
-            const data = pythonResponse.data;
-
-            // 7. Gerar PDF se solicitado
+            // Gerar PDF se solicitado (falha no PDF não derruba a resposta)
             let pdfUrl: string | null = null;
             let pdfObject: string | null = null;
-
             if (isPdf) {
                 try {
                     const titulo = PdfService.getTitleFromQuestion(dto.question);
-                    const pdfBuffer = await PdfService.generateFromText(data.answer, { title: titulo });
+                    const pdfBuffer = await PdfService.generateFromText(resposta, { title: titulo });
                     const fileName = `${titulo.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}.pdf`;
-
                     const pdf = await MinioService.uploadPdfBuffer(pdfBuffer, fileName, userId, companyId);
                     pdfUrl = pdf.url;
                     pdfObject = pdf.objectName;
-                } catch (pdfError: any) {
-                    log.error('[ChatService] Erro ao gerar PDF', pdfError, { userId });
+                } catch (pdfError) {
+                    log.error('[ChatService] Erro ao gerar PDF', pdfError as Error, { userId });
                 }
             }
 
-            // 8. Salvar resposta da IA (com fontes, PDF e tipo de peça, para reabrir a conversa completa)
             // Tipo de peça: o da resposta; se não der para saber, o pedido (quando a resposta é longa)
             const tipoResposta =
-                LegalDocTypeDetector.detectFromAnswer(data.answer) ??
-                (tipoPedido && String(data.answer ?? '').length > 800 ? tipoPedido : null);
-            const mensagem = await ChatRepository.salvarMensagemIA(conversationId, data.answer, config.ia_model, {
-                sources: data.sources || [],
-                pdf_object: pdfObject,
-                interaction_id: data.metadata?.interaction_id?.toString(),
-                legal_doc_type: tipoResposta,
-            });
-            const messageId = mensagem.get('id') as string;
+                LegalDocTypeDetector.detectFromAnswer(resposta) ??
+                (tipoPedido && resposta.length > 800 ? tipoPedido : null);
+            const billing = extractBilling(data);
+            const validacao = validationOf(data);
 
-            // 9. Atualizar estatísticas
-            try {
-                await UserRepository.updateStats(
-                    userId,
-                    data.usage?.llm?.total_tokens || 0,
-                    data.cost?.total?.brl || 0
-                );
-            } catch (statsError) {
-                log.error('[ChatService] Erro ao atualizar estatísticas', statsError as Error, { userId });
-            }
+            // Resposta + consumo + contadores numa transação, uma única vez por operação
+            const messageId = await RagOperationRepository.completeAsk(op.id, userId, {
+                conversationId: op.conversation_id as string,
+                content: resposta,
+                iaModel: String(body['ia_model'] ?? ''),
+                extra: {
+                    sources: (data['sources'] as unknown[]) || [],
+                    pdf_object: pdfObject,
+                    interaction_id: billing.interactionId,
+                    legal_doc_type: tipoResposta,
+                    ...validacao,
+                },
+            }, billing);
+
+            // Outra requisição concluiu antes: devolve o resultado dela
+            if (!messageId) return this.montarReplay((await RagOperationRepository.findById(op.id))!, pedeWord);
 
             // Pediu a peça já em Word ("gere uma contestação em word"): oferece o documento desta resposta
             const documentOffer = pedeWord
-                ? await this.montarOferta(userId, conversationId, messageId)
+                ? await this.montarOferta(userId, op.conversation_id as string, messageId)
                 : null;
 
             return {
-                answer: data.answer,
-                sources: data.sources || [],
-                interaction_id: data.metadata?.interaction_id?.toString() || "gerado-localmente",
-                conversation_id: conversationId,
+                answer: resposta,
+                sources: (data['sources'] as ChatResponseDTO['sources']) || [],
+                interaction_id: billing.interactionId,
+                conversation_id: op.conversation_id as string,
                 pdf_url: pdfUrl,
                 message_id: messageId,
                 legal_doc_type: tipoResposta,
                 document_offer: documentOffer,
-                usage: {
-                    llm: {
-                        total_tokens: data.usage?.llm?.total_tokens || 0,
-                        input_tokens: data.usage?.llm?.input_tokens || 0,
-                        output_tokens: data.usage?.llm?.output_tokens || 0,
-                        thoughts_tokens: data.usage?.llm?.thoughts_tokens
-                    }
-                },
-                cost: {
-                    total: {
-                        brl: data.cost?.total?.brl || 0,
-                        usd: data.cost?.total?.usd || 0
-                    },
-                    exchange_rate: {
-                        usd_brl: data.cost?.exchange_rate?.usd_brl || 0
-                    }
-                },
-                confidence: data.confidence,
-                risk_level: data.risk_level
+                operation: { id: op.id, status: 'completed', replayed: false },
+                usage: billing.usage,
+                cost: publicCost(billing),
+                ...validacao,
             };
-
-        } catch (error: any) {
-            // Erros de negócio (empresa suspensa, conversa de outro usuário...) seguem com o status certo
-            if (error instanceof AppError) throw error;
-            // 422 com explicação em texto (ex.: "Peças processuais ... ainda não são suportados"): repassa ao usuário
-            const detalhe = error.response?.data?.detail;
-            if (error.response?.status === 422 && typeof detalhe === 'string' && detalhe.trim()) {
-                log.warn('[ChatService] RAG recusou o pedido', { userId, detail: detalhe });
-                throw new RagRequestRejectedError(detalhe);
-            }
-            if (error.response) {
-                log.error(`[ChatService] Erro da API do RAG (${error.response.status})`, error, { userId });
-            } else {
-                log.error('[ChatService] Falha na integração com o RAG', error, { userId });
-            }
-            throw new InternalServerError('Não foi possível processar a dúvida jurídica neste momento.', { originalError: error.message });
+        } catch (err) {
+            return failAfterCall(op, err);
         }
+    }
+
+    /**
+     * Resultado de uma operação já concluída, a partir do que foi gravado (sem chamar o RAG e sem
+     * contar consumo de novo). A oferta de Word não gera arquivo no replay.
+     */
+    private static async montarReplay(op: RagOperation, pedeWord: boolean): Promise<ChatResponseDTO> {
+        const mensagem = op.assistant_message_id ? await Messages.findByPk(op.assistant_message_id) : null;
+        const meta = (mensagem?.get('metadata') ?? {}) as Record<string, any>;
+        let pdfUrl: string | null = null;
+        if (meta['pdf_object']) {
+            pdfUrl = await MinioService.gerarUrlTemporaria(meta['pdf_object'], 3600).catch(() => null);
+        }
+        const messageId = (mensagem?.get('id') as string | undefined) ?? undefined;
+        return {
+            answer: String(mensagem?.get('content') ?? ''),
+            sources: meta['sources'] ?? [],
+            interaction_id: op.rag_interaction_id,
+            conversation_id: op.conversation_id ?? undefined,
+            pdf_url: pdfUrl,
+            message_id: messageId,
+            legal_doc_type: meta['legal_doc_type'] ?? null,
+            document_offer: pedeWord ? { requested: true, source_message_id: messageId ?? null } : null,
+            operation: { id: op.id, status: 'completed', replayed: true },
+            usage: op.usage,
+            cost: publicCost(billingDaOperacao(op)),
+            confidence: meta['confidence'] ?? null,
+            validation_status: meta['validation_status'] ?? null,
+            risk_level: meta['risk_level'] ?? null,
+        };
     }
 
     /**
@@ -247,7 +248,7 @@ export class ChatService {
         return {
             answer: resposta,
             sources: [],
-            interaction_id: 'docx-offer',
+            interaction_id: null,
             conversation_id: conversationId,
             pdf_url: null,
             message_id: mensagem.get('id') as string,

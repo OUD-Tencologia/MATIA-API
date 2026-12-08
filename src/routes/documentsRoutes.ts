@@ -41,6 +41,7 @@ const documentsRoutes = async (fastify: FastifyInstance) => {
                 summary: 'Faz uma pergunta sobre os documentos de uma conversa',
                 description: 'Busca todos os documentos vinculados à conversa e consulta o RAG para responder.',
                 security: [{ bearerAuth: [] }],
+                headers: askDocumentSchema.headers,
                 body: askDocumentSchema.body,
             },
             preHandler: [fastify.authenticate],

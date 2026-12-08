@@ -22,7 +22,19 @@ export const uploadDocumentSchema: FastifySchema = {
 // NOVO: Pergunta sobre documento(s) de uma conversa
 // POST /documents/ask
 // ─────────────────────────────────────────────
+/** Cabeçalho Idempotency-Key (spec 003). Opcional no schema: o controller valida e responde 400 IDEMPOTENCY_KEY_REQUIRED. */
+export const idempotencyKeyHeaders = {
+  type: 'object',
+  properties: {
+    'idempotency-key': {
+      type: 'string',
+      description: 'Obrigatório. Identifica a operação: 16–128 caracteres [A-Za-z0-9_-]. Reenvio usa a mesma chave.',
+    },
+  },
+} as const
+
 export const askDocumentSchema: FastifySchema = {
+  headers: idempotencyKeyHeaders,
   body: {
     type: 'object',
     required: ['question', 'conversation_id'],

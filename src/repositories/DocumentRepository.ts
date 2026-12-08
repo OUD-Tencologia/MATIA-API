@@ -104,31 +104,30 @@ export class DocumentRepository {
         }
     }
 
-    // ─────────────────────────────────────────────
-    // Buscar rag_document_ids de uma conversa
-    // Valida que a conversa pertence ao usuário
-    // ─────────────────────────────────────────────
-    static async buscarRagDocumentIdsPorConversa(conversationId: string, userId: string): Promise<string[] | null> {
-        const conversa = await Conversation.findOne({
-            where: { id: conversationId, user_id: userId },
-        })
-
+    /**
+     * Documentos vinculados a uma conversa do usuário: ID local, ID no RAG e nome.
+     * `null` se a conversa não for do usuário. Usado para enviar os IDs ao RAG e para trocar o
+     * ID do RAG pelo local nas fontes devolvidas ao navegador (spec 003, FR-019).
+     */
+    static async buscarDocumentosDaConversa(
+        conversationId: string,
+        userId: string
+    ): Promise<Array<{ id: string; ragDocumentId: string; nome: string }> | null> {
+        const conversa = await Conversation.findOne({ where: { id: conversationId, user_id: userId } })
         if (!conversa) return null
 
-        const vinculos = await ConversationDocuments.findAll({
-            where: { conversation_id: conversationId },
-        })
-
+        const vinculos = await ConversationDocuments.findAll({ where: { conversation_id: conversationId } })
         if (!vinculos.length) return []
 
-        const documentIds = vinculos.map(v => v.getDataValue('document_id'))
-
         const documentos = await Documents.findAll({
-            where: { id: documentIds },
+            where: { id: vinculos.map((v) => v.getDataValue('document_id')), user_id: userId } as any,
         })
-
         return documentos
-            .map(d => (d as any).getDataValue('rag_document_id'))
-            .filter(Boolean)
+            .map((d: any) => ({
+                id: d.getDataValue('id') as string,
+                ragDocumentId: d.getDataValue('rag_document_id') as string,
+                nome: d.getDataValue('original_name') as string,
+            }))
+            .filter((d) => Boolean(d.ragDocumentId))
     }
 }

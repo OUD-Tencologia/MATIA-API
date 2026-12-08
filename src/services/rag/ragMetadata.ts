@@ -87,3 +87,34 @@ export function publicCost(b: Pick<RagBilling, 'cost' | 'costUsd' | 'costBrl' | 
             : null,
     }
 }
+
+/** Confiança, status de validação e nível de risco da resposta (FR-023); ausentes = null. */
+export function validationOf(resposta: unknown): {
+    confidence: number | null
+    validation_status: string | null
+    risk_level: string | null
+} {
+    const data: Obj = isObj(resposta) ? resposta : {}
+    return {
+        confidence: numberOrNull(data['confidence']),
+        validation_status: stringOrNull(data['validation_status']),
+        risk_level: stringOrNull(data['risk_level']),
+    }
+}
+
+/** Consumo gravado numa operação (rag_operations), no formato de `publicCost`. */
+export function billingDaOperacao(op: {
+    cost: Record<string, unknown> | null
+    cost_usd: string | number | null
+    cost_brl: string | number | null
+    pricing_status: string | null
+    exchange_status: string | null
+}) {
+    return {
+        cost: op.cost,
+        costUsd: numberOrNull(op.cost_usd),
+        costBrl: numberOrNull(op.cost_brl),
+        pricingStatus: op.pricing_status,
+        exchangeStatus: op.exchange_status,
+    }
+}

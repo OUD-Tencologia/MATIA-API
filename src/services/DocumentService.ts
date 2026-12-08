@@ -1,15 +1,23 @@
 import axios from 'axios'
 import FormData from 'form-data'
-import { UserRepository } from '../repositories/UserRepository.js'
 import { CompanyAccessGuard } from './CompanyAccessGuard.js'
 import { AppError } from '../errors/appError.js'
-import { LlmConfigRepository } from '../repositories/LlmConfigRepository.js'
-import { ChatRepository } from '../repositories/ChatRepository.js'
 import { DocumentRepository } from '../repositories/DocumentRepository.js'
 import { MinioService } from "../services/Minioservice.js"
 import { PdfService } from "../services/PdfService.js"
-import { AiConfigMissingError, BusinessRuleError, InternalServerError, NotFoundError } from '../errors/errors.js'
+import { BusinessRuleError, InternalServerError, NotFoundError } from '../errors/errors.js'
 import { ConversationRepository } from '../repositories/ConversationRepository.js'
+import Messages from '../models/messages.js'
+import type RagOperation from '../models/RagOperation.js'
+import { RagOperationRepository } from '../repositories/RagOperationRepository.js'
+import { RagClient } from './rag/RagClient.js'
+import { runAskFlow, failAfterCall } from './rag/askFlow.js'
+import { billingDaOperacao, extractBilling, publicCost, validationOf } from './rag/ragMetadata.js'
+import { requestFingerprint } from '../utils/idempotencyKey.js'
+import type { AskOptions } from './ChatService.js'
+import { Logger } from '../utils/logger.js'
+
+const log = new Logger()
 import type { UploadDocumentDTO, AskDocumentDTO, UploadDocumentResponseDTO, AskDocumentResponseDTO } from '../dtos/DocumentDTO.js'
 import * as http from 'node:http'
 import { ragBaseUrl } from '../config/rag.js'
@@ -107,127 +115,149 @@ export class DocumentService {
     }
 
     // ─────────────────────────────────────────────
-    // 2. PERGUNTA SOBRE DOCUMENTO(S)
+    // 2. PERGUNTA SOBRE DOCUMENTO(S) — operação idempotente (spec 003, US1)
     // ─────────────────────────────────────────────
-    static async askDocumento(
-        dto: AskDocumentDTO,
-        userId: string
-    ): Promise<AskDocumentResponseDTO> {
-        try {
-            // Ordem (spec 003, FR-021): empresa ativa → posse da conversa → configuração → RAG
-            const { companyId } = await CompanyAccessGuard.assertActive(userId)
+    static async askDocumento(dto: AskDocumentDTO, userId: string, opts: AskOptions): Promise<AskDocumentResponseDTO> {
+        // Ordem (spec 003, FR-021): empresa ativa → posse da conversa → operação → RAG
+        const { companyId } = await CompanyAccessGuard.assertActive(userId)
 
-            // Conversa de outro usuário (ou inexistente): 404 sem revelar se ela existe
-            if (!(await ConversationRepository.findOwned(dto.conversation_id, userId))) {
-                throw new NotFoundError('Conversa', dto.conversation_id)
-            }
+        // Conversa de outro usuário (ou inexistente): 404 sem revelar se ela existe
+        if (!(await ConversationRepository.findOwned(dto.conversation_id, userId))) {
+            throw new NotFoundError('Conversa', dto.conversation_id)
+        }
 
-            const ragDocumentIds = await DocumentRepository.buscarRagDocumentIdsPorConversa(dto.conversation_id, userId)
-            if (!ragDocumentIds?.length) {
-                throw new BusinessRuleError('Nenhum documento encontrado nesta conversa para responder a pergunta.')
-            }
+        const documentos = (await DocumentRepository.buscarDocumentosDaConversa(dto.conversation_id, userId)) ?? []
+        if (!documentos.length) {
+            throw new BusinessRuleError('Nenhum documento encontrado nesta conversa para responder a pergunta.')
+        }
 
-            const config = await LlmConfigRepository.findPadrao()
-            if (!config) throw new AiConfigMissingError()
+        const isPdf = PdfService.isPdfRequest(dto.question)
+        const fingerprint = requestFingerprint('document_ask', {
+            question: dto.question,
+            conversation_id: dto.conversation_id,
+            response_style: dto.response_style ?? null,
+        })
 
-            // Verificar se é pedido de PDF
-            const isPdf = PdfService.isPdfRequest(dto.question)
-
-            await ChatRepository.salvarMensagemTexto(userId, companyId, dto.question, dto.conversation_id)
-
-            const ragResponse = await axios.post(`${ragBaseUrl()}/documents/ask`, {
+        const resultado = await runAskFlow({
+            kind: 'document_ask',
+            userId,
+            companyId,
+            idempotencyKey: opts.idempotencyKey,
+            requestId: opts.requestId,
+            question: dto.question,
+            conversationId: dto.conversation_id,
+            fingerprint,
+            buildBody: async (config) => ({
                 question: dto.question,
-                company_id: companyId || 'matia-super-admin',
-                document_ids: ragDocumentIds,
+                document_ids: documentos.map((d) => d.ragDocumentId),
                 include_sources: true,
                 top_k: 6,
                 ia: config.ia,
                 ia_model: config.ia_model,
-                client_api_key: config.api_key,
                 response_style: dto.response_style || 'equilibrada',
-            }, {
-                headers: {
-                    'X-API-Key': process.env['MATIA_RAG_API_KEY'],
-                    'Content-Type': 'application/json',
-                },
-                proxy: false,
-                ...httpAgents,
-            })
+            }),
+            call: (corpo, ctx, chave) => RagClient.documentsAsk(corpo, ctx, chave),
+        })
 
-            const data = ragResponse.data
+        const paraLocal = fontesComIdLocal(documentos)
+        if (resultado.mode === 'replay') return montarReplayDocumental(resultado.op, dto.conversation_id)
 
-            // Gerar PDF se solicitado
+        const { op, data, body } = resultado
+        try {
+            const resposta = String(data['answer'] ?? '')
+
             let pdfUrl: string | null = null
             let pdfObject: string | null = null
-
             if (isPdf) {
                 try {
                     const titulo = PdfService.getTitleFromQuestion(dto.question)
-                    const pdfBuffer = await PdfService.generateFromText(data.answer, { title: titulo })
+                    const pdfBuffer = await PdfService.generateFromText(resposta, { title: titulo })
                     const fileName = `${titulo.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}.pdf`
-
                     const pdf = await MinioService.uploadPdfBuffer(pdfBuffer, fileName, userId, companyId)
                     pdfUrl = pdf.url
                     pdfObject = pdf.objectName
-
-                    console.log(`[DocumentService] PDF gerado: ${fileName}`)
-                } catch (pdfError: any) {
-                    console.error(`[DocumentService] Erro ao gerar PDF:`, pdfError.message)
+                } catch (pdfError) {
+                    log.error('[DocumentService] Erro ao gerar PDF', pdfError as Error, { userId })
                 }
             }
 
-            await ChatRepository.salvarMensagemIA(dto.conversation_id, data.answer, config.ia_model, {
-                sources: data.sources || [],
-                pdf_object: pdfObject,
-            })
+            const billing = extractBilling(data)
+            const validacao = validationOf(data)
+            // Fontes já com o ID local do documento (o ID do RAG não sai do servidor)
+            const fontes = paraLocal(data['sources'])
 
-            try {
-                await UserRepository.updateStats(
-                    userId,
-                    data.metadata?.usage?.llm?.total_tokens || 0,
-                    data.metadata?.cost?.total?.brl || 0
-                )
-            } catch (statsError) {
-                console.error(`[DocumentService] Erro ao atualizar estatísticas:`, statsError)
+            const messageId = await RagOperationRepository.completeAsk(op.id, userId, {
+                conversationId: dto.conversation_id,
+                content: resposta,
+                iaModel: String(body['ia_model'] ?? ''),
+                extra: {
+                    sources: fontes,
+                    pdf_object: pdfObject,
+                    interaction_id: billing.interactionId,
+                    ...validacao,
+                },
+            }, billing)
+
+            if (!messageId) {
+                return montarReplayDocumental((await RagOperationRepository.findById(op.id))!, dto.conversation_id)
             }
 
             return {
-                answer: data.answer,
+                answer: resposta,
                 conversation_id: dto.conversation_id,
-                sources: data.sources || [],
-                confidence: data.confidence,
-                validation_status: data.validation_status,
-                risk_level: data.risk_level,
+                message_id: messageId,
+                interaction_id: billing.interactionId,
+                sources: fontes,
                 pdf_url: pdfUrl,
-                usage: {
-                    llm: {
-                        total_tokens: data.metadata?.usage?.llm?.total_tokens || 0,
-                        input_tokens: data.metadata?.usage?.llm?.input_tokens || 0,
-                        output_tokens: data.metadata?.usage?.llm?.output_tokens || 0,
-                    },
-                    embedding: {
-                        total_tokens: data.metadata?.usage?.embedding?.total_tokens || 0,
-                    },
-                },
-                cost: {
-                    total: {
-                        brl: data.metadata?.cost?.total?.brl || 0,
-                        usd: data.metadata?.cost?.total?.usd || 0,
-                    },
-                    exchange_rate: {
-                        usd_brl: data.metadata?.cost?.exchange_rate?.usd_brl || 0,
-                    },
-                },
+                operation: { id: op.id, status: 'completed', replayed: false },
+                usage: billing.usage,
+                cost: publicCost(billing),
+                ...validacao,
             }
-
-        } catch (error: any) {
-            if (error instanceof AppError) throw error
-            if (error.response) {
-                console.error(`[DocumentService] Erro do RAG no ask (${error.response.status}):`, JSON.stringify(error.response.data))
-            } else {
-                console.error('[DocumentService] Falha no ask:', error.message || error)
-            }
-            throw new InternalServerError('Não foi possível processar a pergunta sobre o documento.', { originalError: error.message })
+        } catch (err) {
+            return failAfterCall(op, err)
         }
+    }
+}
+
+/** Troca o `document_id` do RAG pelo ID local nas fontes documentais (FR-019). */
+function fontesComIdLocal(documentos: Array<{ id: string; ragDocumentId: string; nome: string }>) {
+    const porIdRag = new Map(documentos.map((d) => [d.ragDocumentId, d]))
+    return (fontes: unknown): AskDocumentResponseDTO['sources'] => {
+        if (!Array.isArray(fontes)) return []
+        return fontes.map((f: any) => {
+            const local = porIdRag.get(String(f?.document_id ?? ''))
+            return {
+                document_id: local?.id ?? null,
+                filename: f?.filename ?? local?.nome ?? null,
+                trecho: String(f?.trecho ?? ''),
+                score: typeof f?.score === 'number' ? f.score : null,
+                page_start: f?.page_start ?? null,
+                page_end: f?.page_end ?? null,
+            }
+        })
+    }
+}
+
+/** Resultado de uma pergunta documental já concluída, sem chamar o RAG nem contar consumo de novo. */
+async function montarReplayDocumental(op: RagOperation, conversationId: string): Promise<AskDocumentResponseDTO> {
+    const mensagem = op.assistant_message_id ? await Messages.findByPk(op.assistant_message_id) : null
+    const meta = (mensagem?.get('metadata') ?? {}) as Record<string, any>
+    const pdfUrl = meta['pdf_object']
+        ? await MinioService.gerarUrlTemporaria(meta['pdf_object'], 3600).catch(() => null)
+        : null
+    return {
+        answer: String(mensagem?.get('content') ?? ''),
+        conversation_id: conversationId,
+        message_id: (mensagem?.get('id') as string | undefined) ?? undefined,
+        interaction_id: op.rag_interaction_id,
+        sources: meta['sources'] ?? [],
+        pdf_url: pdfUrl,
+        operation: { id: op.id, status: 'completed', replayed: true },
+        usage: op.usage,
+        cost: publicCost(billingDaOperacao(op)),
+        confidence: meta['confidence'] ?? null,
+        validation_status: meta['validation_status'] ?? null,
+        risk_level: meta['risk_level'] ?? null,
     }
 }

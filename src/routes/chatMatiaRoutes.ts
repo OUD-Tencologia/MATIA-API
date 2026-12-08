@@ -13,6 +13,15 @@ const chatMatiaRoutes = async (fastify: FastifyInstance) => {
                 summary: 'Faz uma pergunta jurídica para a IA (RAG)',
                 description: 'Envia a pergunta para o motor Python, valida a empresa/SaaS e retorna a resposta com fontes.',
                 security: [{ bearerAuth: [] }],
+                headers: {
+                    type: 'object',
+                    properties: {
+                        'idempotency-key': {
+                            type: 'string',
+                            description: 'Obrigatório. Identifica a pergunta: 16–128 caracteres [A-Za-z0-9_-]. Reenvio usa a mesma chave.',
+                        },
+                    },
+                },
                 body: {
                     type: 'object',
                     required: ['question'],

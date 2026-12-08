@@ -1,11 +1,9 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { ChatService } from '../services/ChatService.js';
 import type { AskQuestionDTO } from "../dtos/ChatDTO.js";
-import { Logger } from '../utils/logger.js';
+import { UnauthorizedError, ValidationError } from '../errors/errors.js';
+import { readIdempotencyKey } from '../utils/idempotencyKey.js';
 
-const log = new Logger();
-
-// Tipagem para o usuário que vem do seu middleware JWT
 interface JwtUser {
     id: string;
     role: string;
@@ -14,36 +12,21 @@ interface JwtUser {
 
 export class ChatMatiaController {
 
-    // 🌟 Aplicando o Generic no Body para o TypeScript saber exatamente o formato
+    /**
+     * POST /api/matia/ask — pergunta jurídica como operação idempotente (spec 003).
+     * Erros (inclusive os do RAG, com a operação anexada) seguem para o errorHandler central.
+     */
     static async askQuestion(request: FastifyRequest<{ Body: AskQuestionDTO }>, reply: FastifyReply) {
-        try {
-            const dto = request.body;
+        const user = request.user as JwtUser;
+        if (!user?.id) throw new UnauthorizedError('Acesso negado. Usuário não autenticado.');
 
-            // Extrair o usuário tipando ele de forma limpa (sem o "any")
-            const user = request.user as JwtUser;
-            const userId = user?.id;
-
-            // Validações básicas de entrada
-            if (!userId) {
-                return reply.status(401).send({ error: 'Acesso negado. Usuário não autenticado.' });
-            }
-
-            if (!dto.question || dto.question.trim() === '') {
-                return reply.status(400).send({ error: 'A pergunta jurídica não pode estar vazia.' });
-            }
-
-            // Passar a bola para o Service (que agora lê do banco a IA correta!)
-            const response = await ChatService.askMatia(dto, userId);
-
-            return reply.status(200).send(response);
-
-        } catch (error: any) {
-            const statusCode = error.statusCode || 500;
-            if (statusCode >= 500) log.error('[ChatMatiaController] Erro na rota', error);
-            return reply.status(statusCode).send({
-                error: error.message || 'Erro interno ao processar a pergunta com a Inteligência Artificial.',
-                code: error.code
-            });
+        const dto = request.body;
+        if (!dto.question || dto.question.trim() === '') {
+            throw new ValidationError('A pergunta jurídica não pode estar vazia.');
         }
+
+        const idempotencyKey = readIdempotencyKey(request.headers);
+        const response = await ChatService.askMatia(dto, user.id, { idempotencyKey, requestId: request.id });
+        return reply.status(200).send(response);
     }
 }

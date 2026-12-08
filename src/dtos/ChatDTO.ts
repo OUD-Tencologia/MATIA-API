@@ -19,14 +19,29 @@ export interface SourceDTO {
     source_type?: string;
 }
 
+/** Operação idempotente que gerou a resposta (spec 003, contracts A.2). */
+export interface OperationDTO {
+    id: string;
+    status: 'completed';
+    /** true = devolvida do registro local, sem nova chamada ao RAG */
+    replayed: boolean;
+}
+
+/** Custo como veio do RAG; null = pendente/indisponível (nunca zero inventado). */
+export interface CostDTO {
+    total: { usd: number | null; brl: number | null; pricing_status: string | null };
+    exchange_rate: { usd_brl: number | null; exchange_status: string | null } | null;
+}
+
 export interface ChatResponseDTO {
     answer: string;
     sources: SourceDTO[];
-    interaction_id: string;
+    /** id da interação no RAG; null quando não há (ex.: oferta de Word, que não chama o RAG) */
+    interaction_id: string | null;
     conversation_id?: string;
-    confidence?: number;
-    risk_level?: string;
-    validation_status?: string;
+    confidence?: number | null;
+    risk_level?: string | null;
+    validation_status?: string | null;
     pdf_url?: string | null;
 
     // Spec 001 (contracts/api.md §6)
@@ -35,28 +50,11 @@ export interface ChatResponseDTO {
     legal_doc_type?: string | null;
     document_offer?: DocumentOfferDTO | null;
 
-
-    usage?: {
-        llm: {
-            input_tokens: number;
-            output_tokens: number;
-            total_tokens: number;
-            thoughts_tokens?: number;
-        };
-        embedding?: {
-            total_tokens: number;
-        };
-    };
-
-    cost?: {
-        total: {
-            usd: number;
-            brl: number;
-        };
-        exchange_rate?: {
-            usd_brl: number;
-        };
-    };
+    // Spec 003
+    operation?: OperationDTO;
+    /** `metadata.usage` do RAG sem alteração */
+    usage?: Record<string, unknown> | null;
+    cost?: CostDTO | null;
 }
 
 /** Oferta de Word na resposta do chat (spec 001). */

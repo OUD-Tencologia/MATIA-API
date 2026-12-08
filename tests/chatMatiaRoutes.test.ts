@@ -25,6 +25,11 @@ function respostaRag(answer: string) {
   return { data: { answer, sources: [], metadata: { interaction_id: 7 }, usage: { llm: { total_tokens: 10 } }, cost: { total: { brl: 0.01 } } } }
 }
 
+
+/** Chave de idempotência nova por pergunta (spec 003) */
+let seqChave = 0
+const novaChave = () => `chave-chat-teste-${String(++seqChave).padStart(6, '0')}`
+
 describe('POST /api/matia/ask — Word no chat', () => {
   let app: FastifyInstance
   let a: Actors
@@ -58,7 +63,7 @@ describe('POST /api/matia/ask — Word no chat', () => {
   })
 
   const ask = (question: string, conversation_id?: string, actor = 'userA' as 'userA' | 'userB') =>
-    app.inject({ method: 'POST', url: '/api/matia/ask', headers: a[actor].auth, payload: { question, conversation_id } })
+    app.inject({ method: 'POST', url: '/api/matia/ask', headers: { ...a[actor].auth, 'idempotency-key': novaChave() }, payload: { question, conversation_id } })
 
   it('pergunta comum: salva o tipo de peça da resposta e devolve message_id, sem oferta', async () => {
     axiosPost.mockResolvedValueOnce(respostaRag(PECA))
@@ -81,7 +86,7 @@ describe('POST /api/matia/ask — Word no chat', () => {
 
   it('dica do atalho (document_type) tem precedência sobre o detector; inválida é ignorada', async () => {
     process.env['MATIA_RAG_SEND_DOCUMENT_TYPE'] = 'true'
-    const perguntar = (payload: object) => app.inject({ method: 'POST', url: '/api/matia/ask', headers: a.userA.auth, payload })
+    const perguntar = (payload: object) => app.inject({ method: 'POST', url: '/api/matia/ask', headers: { ...a.userA.auth, 'idempotency-key': novaChave() }, payload })
 
     axiosPost.mockResolvedValueOnce(respostaRag('Resposta curta.'))
     expect((await perguntar({ question: 'Prepare a peça com os dados abaixo: ...', document_type: 'recurso' })).statusCode).toBe(200)
@@ -100,7 +105,7 @@ describe('POST /api/matia/ask — Word no chat', () => {
 
     delete process.env['MATIA_RAG_SEND_DOCUMENT_TYPE']
     axiosPost.mockResolvedValueOnce(respostaRag('Resposta curta.'))
-    await app.inject({ method: 'POST', url: '/api/matia/ask', headers: a.userA.auth, payload: { question: 'x', document_type: 'recurso' } })
+    await app.inject({ method: 'POST', url: '/api/matia/ask', headers: { ...a.userA.auth, 'idempotency-key': novaChave() }, payload: { question: 'x', document_type: 'recurso' } })
     expect(axiosPost.mock.calls.at(-1)![1]).not.toHaveProperty('document_type')
   })
 
@@ -158,12 +163,13 @@ describe('POST /api/matia/ask — Word no chat', () => {
     axiosPost.mockRejectedValueOnce(Object.assign(new Error('422'), { response: { status: 422, data: { detail: 'Peças processuais ainda não são suportados.' } } }))
     const res = await ask('Elabore uma contestação')
     expect(res.statusCode).toBe(422)
-    expect(res.json()).toMatchObject({ code: 'RAG_REQUEST_REJECTED', error: 'Peças processuais ainda não são suportados.' })
+    expect(res.json().error).toMatchObject({ code: 'RAG_REQUEST_REJECTED', message: 'Peças processuais ainda não são suportados.' })
+    expect(res.json().error.details.operation).toMatchObject({ status: 'failed' })
   })
 
   it('empresa suspensa → 403 COMPANY_SUSPENDED', async () => {
-    const res = await app.inject({ method: 'POST', url: '/api/matia/ask', headers: a.suspended.auth, payload: { question: 'oi' } })
+    const res = await app.inject({ method: 'POST', url: '/api/matia/ask', headers: { ...a.suspended.auth, 'idempotency-key': novaChave() }, payload: { question: 'oi' } })
     expect(res.statusCode).toBe(403)
-    expect(res.json().code).toBe('COMPANY_SUSPENDED')
+    expect(res.json().error?.code ?? res.json().code).toBe('COMPANY_SUSPENDED')
   })
 })

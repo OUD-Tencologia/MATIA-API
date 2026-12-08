@@ -1,3 +1,5 @@
+import type { CostDTO, OperationDTO } from './ChatDTO.js'
+
 // DTO para upload de documento
 export interface UploadDocumentDTO {
     conversation_id?: string | null;
@@ -32,39 +34,26 @@ export interface UploadDocumentResponseDTO {
     };
 }
 
-// Resposta do ask sobre documento
+// Resposta do ask sobre documento (spec 003, contracts A.3)
 export interface AskDocumentResponseDTO {
     answer: string;
     conversation_id: string;
+    message_id?: string;
+    interaction_id: string | null;
+    /** document_id = ID LOCAL do documento (nunca o ID do RAG) */
     sources: Array<{
-        document_id: string;
-        filename: string;
+        document_id: string | null;
+        filename: string | null;
         trecho: string;
-        score: number;
-        page_start?: number;
-        page_end?: number;
+        score: number | null;
+        page_start?: number | null;
+        page_end?: number | null;
     }>;
-    confidence: number;
-    validation_status: string;
-    risk_level: string;
+    confidence: number | null;
+    validation_status: string | null;
+    risk_level: string | null;
     pdf_url?: string | null;
-    usage: {
-        llm: {
-            total_tokens: number;
-            input_tokens: number;
-            output_tokens: number;
-        };
-        embedding: {
-            total_tokens: number;
-        };
-    };
-    cost: {
-        total: {
-            brl: number;
-            usd: number;
-        };
-        exchange_rate: {
-            usd_brl: number;
-        };
-    };
+    operation: OperationDTO;
+    usage: Record<string, unknown> | null;
+    cost: CostDTO | null;
 }
