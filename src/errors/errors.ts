@@ -1,6 +1,7 @@
 import { AppError } from './appError.js'
 import type { ErrorDetails } from './appError.js'
 import { ErrorCodes } from './errorCodes.js'
+import type { ErrorCode } from './errorCodes.js'
 
 export class ValidationError extends AppError {
   constructor(message: string, details?: ErrorDetails) {
@@ -305,9 +306,11 @@ export class SignatureInvalidOabError extends AppError {
 }
 
 export class FileTooLargeError extends AppError {
-  constructor(maxBytes: number) {
-    const mb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10
-    super(413, ErrorCodes.FILE_TOO_LARGE, `O arquivo passa do limite de ${mb} MB.`, { maxBytes })
+  /** `decimal`: MB de 1.000.000 bytes (limite de documentos da spec 003, igual ao da API RAG). */
+  constructor(maxBytes: number, unidade: 'binaria' | 'decimal' = 'binaria') {
+    const base = unidade === 'decimal' ? 1_000_000 : 1024 * 1024
+    const mb = Math.round((maxBytes / base) * 10) / 10
+    super(413, ErrorCodes.FILE_TOO_LARGE, `O arquivo passa do limite de ${mb} MB.`, { maxBytes, max_bytes: maxBytes })
   }
 }
 
@@ -328,5 +331,72 @@ export class CompanySuspendedError extends AppError {
 export class RagRequestRejectedError extends AppError {
   constructor(message: string) {
     super(422, ErrorCodes.RAG_REQUEST_REJECTED, message)
+  }
+}
+
+// ─────────────────────────────────────────────
+// Spec 003 — operação idempotente e falhas do RAG (contracts/api.md A.6)
+// ─────────────────────────────────────────────
+
+/** Estado de uma operação de pergunta/upload, devolvido junto com o erro para a tela. */
+export interface OperationRef {
+  id: string
+  status: 'processing' | 'completed' | 'failed' | 'retryable' | 'uncertain'
+}
+
+/** Erro das rotas de IA: carrega a operação (quando existe) e o Retry-After (quando o RAG informou). */
+export class RagFlowError extends AppError {
+  public retryAfterSeconds?: number
+
+  constructor(
+    statusCode: number,
+    code: ErrorCode,
+    message: string,
+    extra: { operation?: OperationRef; retryAfterSeconds?: number; ragStatus?: number } = {}
+  ) {
+    const details: ErrorDetails = {}
+    if (extra.operation) details['operation'] = extra.operation
+    if (extra.retryAfterSeconds) details['retry_after_seconds'] = extra.retryAfterSeconds
+    super(statusCode, code, message, Object.keys(details).length ? details : undefined)
+    this.retryAfterSeconds = extra.retryAfterSeconds
+  }
+
+  /** Cópia do erro com a operação anexada (o RagClient não conhece a operação). */
+  withOperation(operation: OperationRef): RagFlowError {
+    return new RagFlowError(this.statusCode, this.code, this.message, {
+      operation,
+      retryAfterSeconds: this.retryAfterSeconds,
+    })
+  }
+}
+
+export class IdempotencyKeyRequiredError extends RagFlowError {
+  constructor() {
+    super(400, ErrorCodes.IDEMPOTENCY_KEY_REQUIRED, 'Cabeçalho Idempotency-Key ausente ou inválido (16 a 128 caracteres: letras, números, "-" ou "_").')
+  }
+}
+
+export class IdempotencyKeyConflictError extends RagFlowError {
+  constructor(operation?: OperationRef) {
+    super(409, ErrorCodes.IDEMPOTENCY_KEY_CONFLICT, 'Esta operação já foi registrada com outro conteúdo. Envie como uma nova pergunta.', { operation })
+  }
+}
+
+export class OperationInProgressError extends RagFlowError {
+  constructor(operation?: OperationRef) {
+    super(409, ErrorCodes.OPERATION_IN_PROGRESS, 'Esta pergunta ainda está sendo processada. Aguarde e verifique novamente.', { operation })
+  }
+}
+
+export class OperationUncertainError extends RagFlowError {
+  constructor(operation?: OperationRef) {
+    super(504, ErrorCodes.OPERATION_UNCERTAIN, 'Não foi possível confirmar se a pergunta foi processada. Use "Verificar novamente" — a mesma operação será consultada, sem criar outra.', { operation })
+  }
+}
+
+/** Nenhuma configuração de IA padrão ativa (ação do administrador). */
+export class AiConfigMissingError extends AppError {
+  constructor() {
+    super(503, ErrorCodes.AI_CONFIG_MISSING, 'Nenhuma configuração de Inteligência Artificial ativa foi encontrada. Peça ao administrador para revisar a Configuração de LLMs.')
   }
 }

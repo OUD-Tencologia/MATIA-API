@@ -25,6 +25,8 @@ export interface ProfileAttributes {
     total_consultas: number
     total_tokens: number
     total_custo_brl: number
+    /** Spec 003: consultas concluídas com custo em reais ainda desconhecido */
+    consultas_custo_pendente: number
 
     // ✅ NOVOS CAMPOS PARA O 2FA
     two_factor_secret?: string | null
@@ -54,6 +56,7 @@ export interface ProfileCreationAttributes
         | 'total_consultas'
         | 'total_tokens'
         | 'total_custo_brl'
+        | 'consultas_custo_pendente'
         | 'two_factor_secret' // ✅ Opcional na criação
         | 'two_factor_enabled' // ✅ Opcional na criação
         | 'refresh_token'
@@ -88,6 +91,7 @@ class Profile
     declare public total_consultas: number
     declare public total_tokens: number
     declare public total_custo_brl: number
+    declare public consultas_custo_pendente: number
 
     // ✅ Implementação na Classe
     declare public two_factor_secret: string | null
@@ -194,6 +198,11 @@ Profile.init(
             type: DataTypes.DECIMAL(12, 4), // Precisão para os centavos de cada consulta
             allowNull: false,
             defaultValue: 0.0,
+        },
+        consultas_custo_pendente: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+            defaultValue: 0,
         },
         // ✅ Mapeamento no Banco de Dados
         two_factor_secret: {

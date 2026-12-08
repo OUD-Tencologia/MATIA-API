@@ -8,6 +8,8 @@ import DocumentTemplate from "./DocumentTemplate.js";
 import UserSignature from "./UserSignature.js";
 import TextSnippet from "./TextSnippet.js";
 import GeneratedDocument from "./GeneratedDocument.js";
+import RagOperation from "./RagOperation.js";
+import Documents from "./documents.js";
 
 let montadas = false;
 
@@ -47,4 +49,14 @@ export function setupAssociations() {
     GeneratedDocument.belongsTo(Messages, { foreignKey: 'source_message_id', as: 'sourceMessage' });
     DocumentTemplate.hasMany(GeneratedDocument, { foreignKey: 'template_id', as: 'generatedDocuments' });
     GeneratedDocument.belongsTo(DocumentTemplate, { foreignKey: 'template_id', as: 'template' });
+
+    // ─── Spec 003: operações enviadas ao RAG ───
+    Profile.hasMany(RagOperation, { foreignKey: 'user_id', as: 'ragOperations', onDelete: 'CASCADE' });
+    RagOperation.belongsTo(Profile, { foreignKey: 'user_id', as: 'user' });
+    RagOperation.belongsTo(Company, { foreignKey: 'company_id', as: 'company' });
+    Conversation.hasMany(RagOperation, { foreignKey: 'conversation_id', as: 'ragOperations', onDelete: 'CASCADE' });
+    RagOperation.belongsTo(Conversation, { foreignKey: 'conversation_id', as: 'conversation' });
+    RagOperation.belongsTo(Messages, { foreignKey: 'user_message_id', as: 'userMessage' });
+    RagOperation.belongsTo(Messages, { foreignKey: 'assistant_message_id', as: 'assistantMessage' });
+    RagOperation.belongsTo(Documents, { foreignKey: 'document_id', as: 'document' });
 }

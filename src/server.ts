@@ -58,6 +58,8 @@ const fastify: FastifyInstance = Fastify({
   requestIdLogLabel: 'requestId',
   disableRequestLogging: false,
   genReqId: () => crypto.randomUUID(),
+  // Spec 003: perguntas sobre documentos podem levar até 900 s na API RAG (+ margem)
+  requestTimeout: 960_000,
 })
 
 declare module 'fastify' {
@@ -109,6 +111,11 @@ await fastify.register(fastifyEnv, {
       MATIA_RAG_BASE_URL: { type: 'string', default: 'http://localhost:4001' },
       MATIA_RAG_API_KEY: { type: 'string' },
       MATIA_RAG_SEND_DOCUMENT_TYPE: { type: 'boolean', default: false },
+      // Spec 003: tempos alinhados aos da API RAG (120 s normal, 900 s documental) + margem
+      MATIA_RAG_TIMEOUT_MS: { type: 'number', default: 130000 },
+      MATIA_RAG_DOCUMENT_TIMEOUT_MS: { type: 'number', default: 910000 },
+      // Limite de upload de documentos para o RAG (15 MB decimais)
+      MATIA_DOCUMENT_MAX_BYTES: { type: 'number', default: 15000000 },
       APP_TIMEZONE: { type: 'string', default: 'America/Cuiaba' },
       // MinIO: endereço interno (backend → MinIO) e público (URLs assinadas abertas pelo navegador)
       MINIO_ENDPOINT: { type: 'string', default: 'minio' },
@@ -163,7 +170,9 @@ await fastify.register(cors, {
   ],
 
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  // Spec 003: Idempotency-Key identifica cada pergunta/upload; Retry-After indica quando tentar de novo
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Idempotency-Key'],
+  exposedHeaders: ['Retry-After'],
   credentials: true,
   maxAge: 86400,
 })

@@ -1,37 +1,52 @@
+import type { Transaction } from "sequelize";
 import Messages from "../models/messages.js";
 import Conversation from "../models/conversation.js";
 
+/** Metadados extras da resposta da IA guardados em `messages.metadata` (para reabrir a conversa completa). */
+export interface AssistantMessageExtra {
+    sources?: unknown[];
+    pdf_object?: string | null;
+    interaction_id?: string | null;
+    /** Spec 001: tipo de peça da resposta (contestacao, peticao_inicial...) */
+    legal_doc_type?: string | null;
+    /** Spec 001: 'docx_offer' = resposta curta a um pedido só de Word */
+    kind?: 'docx_offer';
+    /** Spec 003: operação que gerou a resposta e dados de validação do RAG */
+    operation_id?: string;
+    confidence?: number | null;
+    validation_status?: string | null;
+    risk_level?: string | null;
+}
+
 export class ChatRepository {
 
-    // 1. Salvar a pergunta do Usuário (Texto)
+    /**
+     * Salva a pergunta do usuário (criando a conversa se preciso).
+     * Com `transaction`, participa da transação de quem chamou (spec 003: pergunta + operação juntas).
+     */
     static async salvarMensagemTexto(
         userId: string,
         companyId: string | null,
         content: string,
-        conversationId?: string | null
-    ) {
-        const transacao = await Messages.sequelize!.transaction();
-
-        try {
-            let activeConversationId = conversationId;
+        conversationId?: string | null,
+        opcoes: { transaction?: Transaction; operationId?: string } = {}
+    ): Promise<{ conversationId: string; messageId: string }> {
+        const executar = async (transacao: Transaction) => {
+            let activeConversationId = conversationId ?? null;
 
             if (!activeConversationId) {
-                // 🔥 A CORREÇÃO FOI FEITA NESTE BLOCO 🔥
                 const novaConversa = await Conversation.create({
                     user_id: userId,
                     company_id: companyId,
-                    title: content.substring(0, 40) + '...', // O título da conversa é o comecinho da pergunta
+                    title: content.substring(0, 40) + '...', // O título da conversa é o começo da pergunta
                     is_favorite: false,
                     last_message_at: new Date()
-                }, { transaction: transacao, returning: true }); // 👈 Adicionamos returning: true aqui
+                }, { transaction: transacao, returning: true });
 
-                // 👈 Pegando o ID de forma mais segura para evitar o notNull Violation
-                activeConversationId = novaConversa.getDataValue('id') || novaConversa.id;
-
+                activeConversationId = (novaConversa.getDataValue('id') || novaConversa.id) as string;
                 if (!activeConversationId) {
                     throw new Error("O Sequelize criou a conversa, mas não conseguiu capturar o ID gerado pelo banco.");
                 }
-                // 🔥 FIM DA CORREÇÃO 🔥
             } else {
                 await Conversation.update(
                     { last_message_at: new Date() },
@@ -39,45 +54,33 @@ export class ChatRepository {
                 );
             }
 
-            await Messages.create({
+            const mensagem = await Messages.create({
                 conversations_id: activeConversationId,
                 role: 'user',
                 content: content,
-                metadata: { origin: 'text' }
+                metadata: { origin: 'text', ...(opcoes.operationId ? { operation_id: opcoes.operationId } : {}) }
             }, { transaction: transacao });
 
-            await transacao.commit();
+            return { conversationId: activeConversationId, messageId: mensagem.get('id') as string };
+        };
 
-            return { conversationId: activeConversationId };
-
-        } catch (error) {
-            await transacao.rollback();
-            console.error('[ChatRepository] Erro ao salvar mensagem do usuário:', error);
-            throw error;
-        }
+        if (opcoes.transaction) return executar(opcoes.transaction);
+        return Messages.sequelize!.transaction(executar);
     }
 
-    // 2. Salvar a resposta da IA
+    /** Salva a resposta da IA: qual IA gerou, as fontes e o PDF (para reabrir a conversa completa). */
     static async salvarMensagemIA(
         conversationId: string,
         content: string,
         iaModel: string,
-        extra: {
-            sources?: unknown[];
-            pdf_object?: string | null;
-            interaction_id?: string;
-            /** Spec 001: tipo de peça da resposta (contestacao, peticao_inicial...) */
-            legal_doc_type?: string | null;
-            /** Spec 001: 'docx_offer' = resposta curta a um pedido só de Word */
-            kind?: 'docx_offer';
-        } = {}
+        extra: AssistantMessageExtra = {},
+        opcoes: { transaction?: Transaction } = {}
     ) {
-        // Guardamos qual IA gerou a resposta, as fontes e o PDF (para reabrir a conversa completa)
         return await Messages.create({
             conversations_id: conversationId,
             role: 'assistant',
             content: content,
             metadata: { model: iaModel, ...extra }
-        });
+        }, { transaction: opcoes.transaction });
     }
 }

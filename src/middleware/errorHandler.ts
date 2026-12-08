@@ -121,7 +121,8 @@ function createErrorResponse(
       code: error.code,
       message: error.message,
       statusCode: error.statusCode,
-      details: error.details,
+      // Erros não operacionais (falhas internas) não expõem detalhes fora do desenvolvimento (Princípio VII)
+      details: error.isOperational || isDevelopment ? error.details : undefined,
       timestamp: error.timestamp,
       path: request.url,
       requestId: request.id,
@@ -140,6 +141,10 @@ export function errorHandler(
   logError(normalizedError, request, request.log)
 
   const ErrorResponse = createErrorResponse(normalizedError, request)
+
+  // Spec 003: o RAG informou quando tentar de novo (429/503)
+  const retryAfter = (normalizedError as { retryAfterSeconds?: number }).retryAfterSeconds
+  if (retryAfter) reply.header('Retry-After', String(retryAfter))
 
   return reply.status(normalizedError.statusCode).send(ErrorResponse)
 }
