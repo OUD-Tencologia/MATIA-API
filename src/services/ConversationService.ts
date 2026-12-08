@@ -1,6 +1,7 @@
 import { ConversationRepository } from '../repositories/ConversationRepository.js'
 import { MinioService } from './Minioservice.js'
 import { GeneratedDocumentService } from './GeneratedDocumentService.js'
+import { RagOperationRepository } from '../repositories/RagOperationRepository.js'
 import Conversation from '../models/conversation.js'
 import Messages from '../models/messages.js'
 import { DocumentNotFoundError, InternalServerError } from '../errors/errors.js'
@@ -83,10 +84,14 @@ export class ConversationService {
             // Documentos Word gerados a partir de cada resposta (spec 001)
             const documentos = await GeneratedDocumentService.listByMessage(conversationId, userId)
 
+            // Estado da operação de cada pergunta (spec 003, A.5): a tela restaura "precisa de verificação"
+            const operacoes = await RagOperationRepository.operationsByUserMessage(conversationId, userId)
+
             // URLs de PDF expiram: gera uma nova a partir do objeto salvo na mensagem
             const messages = await Promise.all(
                 result.messages.map(async (m: any) => {
-                    const comDocs = { ...m, documents: documentos.get(m.id) ?? [] }
+                    const operacao = operacoes.get(m.id)
+                    const comDocs = { ...m, documents: documentos.get(m.id) ?? [], ...(operacao ? { operation: operacao } : {}) }
                     const pdfObject = m.metadata?.pdf_object
                     if (!pdfObject) return comDocs
                     try {

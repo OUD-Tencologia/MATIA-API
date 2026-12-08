@@ -56,6 +56,16 @@ async function contarConsumo(userId: string, b: RagBilling, transaction: Transac
     await Profile.increment(incrementos, { where: { id: userId }, transaction })
 }
 
+/** Estado de uma operação junto da pergunta no histórico (contracts A.5). */
+export interface OperationSummary {
+    id: string
+    idempotency_key: string
+    kind: string
+    status: string
+    error_code: string | null
+    error_message: string | null
+}
+
 export class RagOperationRepository {
     static async findByKey(userId: string, kind: RagOperationKind, idempotencyKey: string) {
         return RagOperation.findOne({ where: { user_id: userId, kind, idempotency_key: idempotencyKey } })
@@ -68,6 +78,27 @@ export class RagOperationRepository {
     /** Operações das mensagens de uma conversa (para mostrar o estado de cada pergunta). */
     static async findByConversation(conversationId: string) {
         return RagOperation.findAll({ where: { conversation_id: conversationId } })
+    }
+
+    /**
+     * Resumo das operações do usuário numa conversa, por id da pergunta (contracts A.5).
+     * Só do próprio usuário; mensagens antigas (sem operação) simplesmente não aparecem no mapa.
+     */
+    static async operationsByUserMessage(conversationId: string, userId: string) {
+        const ops = await RagOperation.findAll({ where: { conversation_id: conversationId, user_id: userId } })
+        const mapa = new Map<string, OperationSummary>()
+        for (const op of ops) {
+            if (!op.user_message_id) continue
+            mapa.set(op.user_message_id, {
+                id: op.id,
+                idempotency_key: op.idempotency_key,
+                kind: op.kind,
+                status: op.status,
+                error_code: op.error_code,
+                error_message: op.error_message,
+            })
+        }
+        return mapa
     }
 
     /**
