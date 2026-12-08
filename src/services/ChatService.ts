@@ -76,12 +76,12 @@ export class ChatService {
         // Pedido só do arquivo: não chama o RAG — oferece o Word da última peça da conversa
         if (soWord) return await this.responderPedidoDeWord(dto, userId, companyId, conversaInformada);
 
-        const fingerprint = requestFingerprint('ask', {
-            question: dto.question,
+        const pedido = {
             conversation_id: conversaInformada,
             response_style: dto.response_style ?? null,
             document_type: dto.document_type ?? null,
-        });
+        };
+        const fingerprint = requestFingerprint('ask', { question: dto.question, ...pedido });
 
         const resultado = await runAskFlow({
             kind: 'ask',
@@ -92,6 +92,7 @@ export class ChatService {
             question: dto.question,
             conversationId: conversaInformada,
             fingerprint,
+            clientRequest: pedido,
             // Histórico montado ANTES de salvar a pergunta, para ela não aparecer duplicada
             buildBody: async (config) => {
                 const corpo: Record<string, unknown> = {

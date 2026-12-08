@@ -132,11 +132,8 @@ export class DocumentService {
         }
 
         const isPdf = PdfService.isPdfRequest(dto.question)
-        const fingerprint = requestFingerprint('document_ask', {
-            question: dto.question,
-            conversation_id: dto.conversation_id,
-            response_style: dto.response_style ?? null,
-        })
+        const pedido = { conversation_id: dto.conversation_id, response_style: dto.response_style ?? null }
+        const fingerprint = requestFingerprint('document_ask', { question: dto.question, ...pedido })
 
         const resultado = await runAskFlow({
             kind: 'document_ask',
@@ -147,6 +144,7 @@ export class DocumentService {
             question: dto.question,
             conversationId: dto.conversation_id,
             fingerprint,
+            clientRequest: pedido,
             buildBody: async (config) => ({
                 question: dto.question,
                 document_ids: documentos.map((d) => d.ragDocumentId),

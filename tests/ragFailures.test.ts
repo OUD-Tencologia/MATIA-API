@@ -185,6 +185,8 @@ describe('Histórico com o estado da operação (A.5)', () => {
         const msgs = (hist.json().data ?? hist.json()).messages as any[]
         const pergunta = msgs.find((m) => m.role === 'user')
         expect(pergunta.operation).toMatchObject({ idempotency_key: chave, status: 'uncertain', error_code: 'OPERATION_UNCERTAIN', kind: 'ask' })
+        // pedido original guardado: conversa nova (null), para o reenvio bater com a 1ª tentativa
+        expect(pergunta.metadata.request).toEqual({ conversation_id: null, response_style: null, document_type: null })
 
         // depois de verificar, o estado vira completed e a resposta aparece
         axiosPost.mockResolvedValueOnce(ok('Verificada.'))

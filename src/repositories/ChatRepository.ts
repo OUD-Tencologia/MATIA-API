@@ -29,7 +29,7 @@ export class ChatRepository {
         companyId: string | null,
         content: string,
         conversationId?: string | null,
-        opcoes: { transaction?: Transaction; operationId?: string } = {}
+        opcoes: { transaction?: Transaction; operationId?: string; request?: Record<string, unknown> } = {}
     ): Promise<{ conversationId: string; messageId: string }> {
         const executar = async (transacao: Transaction) => {
             let activeConversationId = conversationId ?? null;
@@ -58,7 +58,12 @@ export class ChatRepository {
                 conversations_id: activeConversationId,
                 role: 'user',
                 content: content,
-                metadata: { origin: 'text', ...(opcoes.operationId ? { operation_id: opcoes.operationId } : {}) }
+                metadata: {
+                    origin: 'text',
+                    ...(opcoes.operationId ? { operation_id: opcoes.operationId } : {}),
+                    // pedido original (sem a pergunta), para "verificar novamente" reenviar igual (spec 003)
+                    ...(opcoes.request ? { request: opcoes.request } : {}),
+                }
             }, { transaction: transacao });
 
             return { conversationId: activeConversationId, messageId: mensagem.get('id') as string };

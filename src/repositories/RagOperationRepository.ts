@@ -24,6 +24,8 @@ export interface NewOperation {
     conversationId: string | null
     fingerprint: string
     ragRequest: Record<string, unknown> | null
+    /** Campos do pedido do navegador além da pergunta (vão para o metadata da pergunta) */
+    clientRequest?: Record<string, unknown>
 }
 
 export interface AssistantAnswer {
@@ -126,7 +128,7 @@ export class RagOperationRepository {
                     nova.companyId,
                     question,
                     nova.conversationId,
-                    { transaction, operationId: op.id }
+                    { transaction, operationId: op.id, request: nova.clientRequest }
                 )
                 await op.update({ conversation_id: conversationId, user_message_id: messageId }, { transaction })
                 return op

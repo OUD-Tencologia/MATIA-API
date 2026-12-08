@@ -28,6 +28,8 @@ export interface AskFlowParams {
     /** conversa informada pelo navegador (já conferida como do usuário) ou null para nova */
     conversationId: string | null
     fingerprint: string
+    /** Campos do pedido do navegador além da pergunta (gravados na pergunta para o reenvio) */
+    clientRequest: Record<string, unknown>
     /** Corpo de negócio para o RAG (sem identidade nem credencial). Só é chamado em operação nova. */
     buildBody: (config: LlmConfigAttributes) => Promise<Record<string, unknown>>
     call: (corpo: Record<string, unknown>, ctx: RagCallContext, clientApiKey: string | null) => Promise<RagJson>
@@ -63,6 +65,7 @@ export async function runAskFlow(p: AskFlowParams): Promise<AskFlowResult> {
                 conversationId: p.conversationId,
                 fingerprint: p.fingerprint,
                 ragRequest: corpo,
+                clientRequest: p.clientRequest,
             },
             p.question
         )
