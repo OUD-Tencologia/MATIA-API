@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import * as documentsController from '../controllers/documentsController.js'
 
-import { uploadDocumentSchema, askDocumentSchema } from '../schemas/documentsSchema.js'
+import { uploadDocumentSchema, askDocumentSchema, idempotencyKeyHeaders } from '../schemas/documentsSchema.js'
 
 const documentsRoutes = async (fastify: FastifyInstance) => {
 
@@ -19,8 +19,9 @@ const documentsRoutes = async (fastify: FastifyInstance) => {
             schema: {
                 tags: ['Documents'],
                 summary: 'Faz upload de um documento para análise pela IA',
-                description: 'Recebe PDF, TXT, PNG ou JPEG via multipart/form-data, envia ao RAG para indexação e vincula à conversa.',
+                description: 'Recebe PDF, TXT, PNG ou JPEG (até 15.000.000 bytes, tipo conferido pelo conteúdo) via multipart/form-data, envia ao RAG para indexação e vincula à conversa. Exige Idempotency-Key; reenvio com a mesma chave devolve o mesmo documento.',
                 security: [{ bearerAuth: [] }],
+                headers: idempotencyKeyHeaders,
                 querystring: uploadDocumentSchema.querystring,
                 consumes: ['multipart/form-data'],
             },

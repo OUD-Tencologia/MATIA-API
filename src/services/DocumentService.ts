@@ -1,16 +1,18 @@
-import axios from 'axios'
-import FormData from 'form-data'
+import type { Transaction } from 'sequelize'
+import { createHash } from 'node:crypto'
 import { CompanyAccessGuard } from './CompanyAccessGuard.js'
-import { AppError } from '../errors/appError.js'
 import { DocumentRepository } from '../repositories/DocumentRepository.js'
 import { MinioService } from "../services/Minioservice.js"
 import { PdfService } from "../services/PdfService.js"
-import { BusinessRuleError, InternalServerError, NotFoundError } from '../errors/errors.js'
+import { BusinessRuleError, NotFoundError } from '../errors/errors.js'
 import { ConversationRepository } from '../repositories/ConversationRepository.js'
 import Messages from '../models/messages.js'
 import type RagOperation from '../models/RagOperation.js'
 import { RagOperationRepository } from '../repositories/RagOperationRepository.js'
-import { RagClient } from './rag/RagClient.js'
+import { RagClient, type RagJson } from './rag/RagClient.js'
+import { RagOperationService } from './rag/RagOperationService.js'
+import Documents from '../models/documents.js'
+import sequelize from '../db.js'
 import { runAskFlow, failAfterCall } from './rag/askFlow.js'
 import { billingDaOperacao, extractBilling, publicCost, validationOf } from './rag/ragMetadata.js'
 import { requestFingerprint } from '../utils/idempotencyKey.js'
@@ -19,98 +21,110 @@ import { Logger } from '../utils/logger.js'
 
 const log = new Logger()
 import type { UploadDocumentDTO, AskDocumentDTO, UploadDocumentResponseDTO, AskDocumentResponseDTO } from '../dtos/DocumentDTO.js'
-import * as http from 'node:http'
-import { ragBaseUrl } from '../config/rag.js'
-import * as https from 'node:https'
-
-
-const httpAgents = {
-    httpAgent: new http.Agent({ keepAlive: true }),
-    httpsAgent: new https.Agent({ keepAlive: true }),
-}
 
 export class DocumentService {
 
     // ─────────────────────────────────────────────
-    // 1. UPLOAD DE DOCUMENTO
+    // 1. UPLOAD DE DOCUMENTO — operação idempotente (spec 003, US4)
+    //    empresa ativa → posse da conversa → operação → RAG → MinIO → banco (transação)
+    //    O RAG vem ANTES do MinIO: recusa do RAG não deixa objeto no armazenamento. Falha depois
+    //    do MinIO remove o objeto (compensação).
     // ─────────────────────────────────────────────
-    static async uploadDocumento(
-        fileBuffer: Buffer,
-        originalName: string,
-        mimeType: string,
-        fileSize: number,
-        dto: UploadDocumentDTO,
-        userId: string
-    ): Promise<UploadDocumentResponseDTO> {
-        try {
-            // Ordem (spec 003, FR-021): empresa ativa → posse da conversa → armazenamento/RAG
-            const { companyId } = await CompanyAccessGuard.assertActive(userId)
-            if (dto.conversation_id && !(await ConversationRepository.findOwned(dto.conversation_id, userId))) {
-                throw new NotFoundError('Conversa', dto.conversation_id)
-            }
+    static async uploadDocumento(arquivo: ArquivoEnviado, dto: UploadDocumentDTO, userId: string, opts: AskOptions): Promise<UploadDocumentResponseDTO> {
+        const { companyId } = await CompanyAccessGuard.assertActive(userId)
+        const conversaInformada = dto.conversation_id || null
+        if (conversaInformada && !(await ConversationRepository.findOwned(conversaInformada, userId))) {
+            throw new NotFoundError('Conversa', conversaInformada)
+        }
 
-            const minioPath = await MinioService.uploadBuffer(fileBuffer, originalName, mimeType, userId, companyId)
-            console.log(`[DocumentService] Arquivo salvo no MinIO: ${minioPath}`)
+        const fingerprint = requestFingerprint('upload', {
+            sha256: createHash('sha256').update(arquivo.buffer).digest('hex'),
+            filename: arquivo.filename,
+            mime: arquivo.mimeType,
+            conversation_id: conversaInformada,
+        })
 
-            const form = new FormData()
-            form.append('file', fileBuffer, { filename: originalName, contentType: mimeType })
-            form.append('company_id', companyId || 'matia-super-admin')
-            form.append('user_id', userId)
-            form.append('title', originalName)
+        let inicio = await RagOperationService.begin('upload', userId, opts.idempotencyKey, fingerprint)
+        if (inicio.mode === 'replay') return montarReplayUpload(inicio.op)
 
-            const ragResponse = await axios.post(`${ragBaseUrl()}/documents/upload`, form, {
-                headers: {
-                    ...form.getHeaders(),
-                    'X-API-Key': process.env['MATIA_RAG_API_KEY'],
-                },
-                proxy: false,
-                ...httpAgents,
-            })
-
-            const ragData = ragResponse.data
-            const ragDocumentId: string = ragData.document_id
-
-            const { documentoId, conversationId } = await DocumentRepository.salvarDocumento(
+        let op: RagOperation
+        if (inicio.mode === 'new') {
+            const criada = await RagOperationRepository.create({
+                idempotencyKey: opts.idempotencyKey,
+                kind: 'upload',
                 userId,
                 companyId,
-                ragDocumentId,
-                originalName,
-                mimeType,
-                fileSize,
-                dto.conversation_id || null,
-                minioPath
-            )
-
-            console.log(`[DocumentService] Documento indexado. RAG ID: ${ragDocumentId}, MinIO: ${minioPath}, Conversa: ${conversationId}`)
-
-            return {
-                document_id: documentoId,
-                rag_document_id: ragDocumentId,
-                filename: ragData.filename,
-                status: ragData.status,
-                chunks_created: ragData.chunks_created,
-                conversation_id: conversationId,
-                usage: {
-                    embedding: {
-                        total_tokens: ragData.metadata?.usage?.embedding?.total_tokens || 0,
-                    },
-                },
-                cost: {
-                    total: {
-                        brl: ragData.metadata?.cost?.total?.brl || 0,
-                        usd: ragData.metadata?.cost?.total?.usd || 0,
-                    },
-                },
-            }
-
-        } catch (error: any) {
-            if (error instanceof AppError) throw error
-            if (error.response) {
-                console.error(`[DocumentService] Erro do RAG no upload (${error.response.status}):`, JSON.stringify(error.response.data))
+                conversationId: conversaInformada,
+                fingerprint,
+                ragRequest: null,
+            })
+            if (criada) {
+                op = criada
             } else {
-                console.error('[DocumentService] Falha no upload:', error.message || error)
+                const existente = await RagOperationRepository.findByKey(userId, 'upload', opts.idempotencyKey)
+                inicio = await RagOperationService.decidir(existente!, fingerprint)
+                if (inicio.mode === 'replay') return montarReplayUpload(inicio.op)
+                if (inicio.mode !== 'resend') throw new Error('Estado inesperado da operação de upload.')
+                op = inicio.op
             }
-            throw new InternalServerError('Não foi possível processar o documento neste momento.', { originalError: error.message })
+        } else {
+            op = inicio.op
+        }
+
+        // 1) RAG (nada gravado ainda: recusa não deixa resíduo)
+        let ragData: RagJson
+        try {
+            ragData = await RagClient.documentsUpload(
+                { buffer: arquivo.buffer, filename: arquivo.filename, mimeType: arquivo.mimeType },
+                { userId, companyId, requestId: opts.requestId },
+                arquivo.filename
+            )
+        } catch (err) {
+            return RagOperationService.fail(op, err)
+        }
+
+        const ragDocumentId = String(ragData['document_id'] ?? '')
+        const billing = extractBilling(ragData)
+        let objeto: string | null = null
+        try {
+            if (!ragDocumentId) throw new Error('O RAG não devolveu document_id.')
+
+            // 2) MinIO
+            objeto = await MinioService.uploadBuffer(arquivo.buffer, arquivo.filename, arquivo.mimeType, userId, companyId)
+
+            // 3) Banco: documento + vínculo + conclusão da operação + consumo, juntos
+            const resultado = await sequelize.transaction(async (transaction: Transaction) => {
+                const { documentoId, conversationId } = await DocumentRepository.salvarDocumento(
+                    userId, companyId, ragDocumentId, arquivo.filename, arquivo.mimeType, arquivo.buffer.length,
+                    conversaInformada, objeto!, transaction
+                )
+                const concluiu = await RagOperationRepository.completeUpload(op.id, userId, documentoId, conversationId, billing, transaction)
+                if (!concluiu) throw new UploadJaConcluido()
+                return { documentoId, conversationId }
+            })
+
+            log.info('[DocumentService] documento indexado', { operationId: op.id, documentId: resultado.documentoId })
+            return {
+                document_id: resultado.documentoId,
+                filename: String(ragData['filename'] ?? arquivo.filename),
+                status: String(ragData['status'] ?? 'completo'),
+                chunks_created: typeof ragData['chunks_created'] === 'number' ? (ragData['chunks_created'] as number) : null,
+                conversation_id: resultado.conversationId,
+                operation: { id: op.id, status: 'completed', replayed: false },
+                usage: billing.usage,
+                cost: publicCost(billing),
+            }
+        } catch (err) {
+            // Compensação: nada no banco aponta para o objeto → remove
+            if (objeto) {
+                await MinioService.deletar(objeto).catch((e) =>
+                    log.error('[DocumentService] não foi possível remover o objeto órfão', e as Error, { operationId: op.id })
+                )
+            }
+            if (err instanceof UploadJaConcluido) {
+                return montarReplayUpload((await RagOperationRepository.findById(op.id))!)
+            }
+            return failAfterCall(op, err)
         }
     }
 
@@ -257,5 +271,31 @@ async function montarReplayDocumental(op: RagOperation, conversationId: string):
         confidence: meta['confidence'] ?? null,
         validation_status: meta['validation_status'] ?? null,
         risk_level: meta['risk_level'] ?? null,
+    }
+}
+
+/** Arquivo do upload já lido e validado (tamanho e tipo pelo conteúdo). */
+export interface ArquivoEnviado {
+    buffer: Buffer
+    filename: string
+    /** MIME do tipo DETECTADO pelo conteúdo */
+    mimeType: string
+}
+
+/** Outra requisição concluiu o mesmo upload antes desta (desfaz a transação desta). */
+class UploadJaConcluido extends Error {}
+
+/** Resultado de um upload já concluído, sem chamar o RAG nem gravar de novo. */
+async function montarReplayUpload(op: RagOperation): Promise<UploadDocumentResponseDTO> {
+    const doc = op.document_id ? await Documents.findByPk(op.document_id) : null
+    return {
+        document_id: op.document_id as string,
+        filename: String(doc?.get('original_name') ?? ''),
+        status: String(doc?.get('status') ?? 'completo'),
+        chunks_created: null,
+        conversation_id: op.conversation_id as string,
+        operation: { id: op.id, status: 'completed', replayed: true },
+        usage: op.usage,
+        cost: publicCost(billingDaOperacao(op)),
     }
 }

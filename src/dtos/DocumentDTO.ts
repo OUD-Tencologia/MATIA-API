@@ -15,23 +15,16 @@ export interface AskDocumentDTO {
 
 // Resposta do upload
 export interface UploadDocumentResponseDTO {
-    document_id: string;         // ID interno do banco (Documents)
-    rag_document_id: string;     // UUID devolvido pelo RAG
+    /** ID LOCAL do documento (o ID do RAG não sai do servidor — contracts A.4) */
+    document_id: string;
     filename: string;
     status: string;
-    chunks_created: number;
+    /** trechos indexados; null no replay (não é guardado) */
+    chunks_created: number | null;
     conversation_id: string;     // conversa vinculada (nova ou existente)
-    usage: {
-        embedding: {
-            total_tokens: number;
-        };
-    };
-    cost: {
-        total: {
-            brl: number;
-            usd: number;
-        };
-    };
+    operation: OperationDTO;
+    usage: Record<string, unknown> | null;
+    cost: CostDTO | null;
 }
 
 // Resposta do ask sobre documento (spec 003, contracts A.3)

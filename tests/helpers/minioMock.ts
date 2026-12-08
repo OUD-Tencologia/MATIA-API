@@ -9,7 +9,15 @@ import { vi } from 'vitest'
 
 export const minioStore = new Map<string, { buffer: Buffer; contentType: string }>()
 
+let seqObjeto = 0
+
 export const MinioServiceMock = {
+  uploadBuffer: vi.fn(async (buffer: Buffer, originalName: string, mimeType: string, userId: string, companyId?: string | null) => {
+    const ext = originalName.includes('.') ? originalName.slice(originalName.lastIndexOf('.')) : ''
+    const objectName = `documentos/${companyId ?? 'super-admin'}/${userId}/obj-${++seqObjeto}${ext}`
+    minioStore.set(objectName, { buffer: Buffer.from(buffer), contentType: mimeType })
+    return objectName
+  }),
   uploadObjeto: vi.fn(async (objectName: string, buffer: Buffer, contentType: string) => {
     minioStore.set(objectName, { buffer: Buffer.from(buffer), contentType })
   }),

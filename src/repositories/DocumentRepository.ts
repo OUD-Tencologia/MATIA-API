@@ -1,3 +1,4 @@
+import type { Transaction } from 'sequelize'
 import Documents from '../models/documents.js'
 import ConversationDocuments from '../models/conversation_documents.js'
 import Conversation from '../models/conversation.js'
@@ -17,9 +18,11 @@ export class DocumentRepository {
         fileType: string,
         fileSize: number,
         conversationId?: string | null,
-        minioPath?: string
+        minioPath?: string,
+        /** transação de quem chama (spec 003: documento + conclusão da operação juntos) */
+        externa?: Transaction
     ) {
-        const transacao = await Documents.sequelize!.transaction()
+        const transacao = externa ?? (await Documents.sequelize!.transaction())
 
         try {
             // Verifica se o documento já foi indexado pelo mesmo usuário
@@ -33,7 +36,6 @@ export class DocumentRepository {
             if (documentoExistente) {
                 // Reutiliza sem criar duplicata
                 documentoId = documentoExistente.getDataValue('id') || documentoExistente.id
-                console.log(`[DocumentRepository] Documento já indexado (${ragDocumentId}), reutilizando ID: ${documentoId}`)
             } else {
                 // Documento novo — usa o caminho do MinIO como storage_path
                 // Se não tiver MinIO por algum motivo, usa fallback rag://
@@ -93,13 +95,12 @@ export class DocumentRepository {
                 }, { transaction: transacao })
             }
 
-            await transacao.commit()
+            if (!externa) await transacao.commit()
 
-            return { documentoId, conversationId: activeConversationId }
+            return { documentoId, conversationId: activeConversationId as string }
 
         } catch (error) {
-            await transacao.rollback()
-            console.error('[DocumentRepository] Erro ao salvar documento:', error)
+            if (!externa) await transacao.rollback()
             throw error
         }
     }

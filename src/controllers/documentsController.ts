@@ -1,7 +1,9 @@
 import type { FastifyRequest, FastifyReply } from 'fastify'
 import { DocumentService } from '../services/DocumentService.js'
 import { successResponse } from '../utils/response.js'
-import { UnauthorizedError, ValidationError } from '../errors/errors.js'
+import { FileTooLargeError, UnauthorizedError, UnsupportedMediaTypeError, ValidationError } from '../errors/errors.js'
+import { documentMaxBytes } from '../config/rag.js'
+import { MIME_DO_TIPO, detectFileType, normalizeMime } from '../utils/fileSignature.js'
 import { readIdempotencyKey } from '../utils/idempotencyKey.js'
 import type { AskDocumentDTO, UploadDocumentDTO } from '../dtos/DocumentDTO.js'
 
@@ -19,50 +21,49 @@ export const uploadDocument = async (
     request: FastifyRequest<{ Querystring: UploadDocumentDTO }>,
     reply: FastifyReply
 ) => {
+  const user = request.user as JwtUser
+  if (!user?.id) throw new UnauthorizedError('Não autenticado.')
+
+  // Chave antes de ler o arquivo: sem ela nada é processado
+  const idempotencyKey = readIdempotencyKey(request.headers)
+
+  const limite = documentMaxBytes()
+  const data = await request.file({ limits: { fileSize: limite } })
+  if (!data) throw new ValidationError('Nenhum arquivo enviado.')
+
+  // Leitura em streaming, parando no limite (15.000.000 bytes): nada vai ao MinIO nem ao RAG
+  const partes: Buffer[] = []
   try {
-    const user = request.user as JwtUser
-    if (!user?.id) return reply.status(401).send({ error: 'Não autenticado.' })
-
-    const data = await request.file()
-    if (!data) return reply.status(400).send({ error: 'Nenhum arquivo enviado.' })
-
-    const tiposPermitidos = ['application/pdf', 'text/plain', 'image/png', 'image/jpeg']
-    if (!tiposPermitidos.includes(data.mimetype)) {
-      return reply.status(415).send({ error: 'Tipo de arquivo não suportado. Permitidos: PDF, TXT, PNG, JPEG.' })
-    }
-
-    const chunks: Buffer[] = []
-    for await (const chunk of data.file) chunks.push(chunk)
-    const fileBuffer = Buffer.concat(chunks)
-
-    if (!fileBuffer.length) return reply.status(400).send({ error: 'O arquivo enviado está vazio.' })
-
-    const dto: UploadDocumentDTO = {
-      conversation_id: request.query.conversation_id || null,
-    }
-
-    const response = await DocumentService.uploadDocumento(
-        fileBuffer,
-        data.filename,
-        data.mimetype,
-        fileBuffer.length,
-        dto,
-        user.id
-    )
-
-
-    return reply.status(201).send(successResponse(response, 'Documento enviado e indexado com sucesso'))
-  } catch (err: any) {
-    console.error('[DocumentController] Erro no upload:', err.message)
-    const statusCode = err.statusCode || 500
-    return reply.status(statusCode).send({ error: err.message || 'Erro ao processar o documento.' })
+    for await (const parte of data.file) partes.push(parte as Buffer)
+  } catch (err) {
+    if ((err as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') throw new FileTooLargeError(limite, 'decimal')
+    throw err
   }
+  if (data.file.truncated) throw new FileTooLargeError(limite, 'decimal')
+
+  const buffer = Buffer.concat(partes)
+  if (!buffer.length) throw new ValidationError('O arquivo enviado está vazio.')
+  if (buffer.length > limite) throw new FileTooLargeError(limite, 'decimal')
+
+  // Tipo pelo conteúdo, conferido com o declarado (PDF com conteúdo de PNG é recusado)
+  const tipo = detectFileType(buffer)
+  const declarado = normalizeMime(data.mimetype)
+  if (!tipo || MIME_DO_TIPO[tipo] !== declarado) {
+    throw new UnsupportedMediaTypeError('Tipo de arquivo não suportado ou diferente do conteúdo. Envie PDF, TXT, PNG ou JPEG.')
+  }
+
+  const response = await DocumentService.uploadDocumento(
+    { buffer, filename: data.filename, mimeType: MIME_DO_TIPO[tipo] },
+    { conversation_id: request.query.conversation_id || null },
+    user.id,
+    { idempotencyKey, requestId: request.id }
+  )
+  const replay = response.operation.replayed
+  return reply
+    .status(replay ? 200 : 201)
+    .send(successResponse(response, replay ? 'Documento já enviado' : 'Documento enviado e indexado com sucesso'))
 }
 
-// ─────────────────────────────────────────────
-// NOVO: Pergunta sobre documento(s) da conversa
-// POST /documents/ask
-// ─────────────────────────────────────────────
 export const askDocument = async (
     request: FastifyRequest<{ Body: AskDocumentDTO }>,
     reply: FastifyReply
