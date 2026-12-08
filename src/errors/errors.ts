@@ -184,15 +184,30 @@ export class InvalideStateError extends BusinessRuleError {
   }
 }
 
-export class TooManyRequestError extends AppError {
-  constructor(retryAfter?: number) {
+/**
+ * Limite de requisições excedido (spec 004, contracts/api.md A.4). Mensagem em português com o tempo de espera;
+ * `retryAfterSeconds` vira o cabeçalho Retry-After no errorHandler.
+ */
+export class RateLimitExceededError extends AppError {
+  public retryAfterSeconds: number
+
+  constructor(retryAfterSeconds: number) {
+    const segundos = Math.max(1, Math.ceil(retryAfterSeconds))
     super(
       429,
       ErrorCodes.TOO_MANY_REQUESTS,
-      'Muitas requisições. Por favor, tente novamente mais tarde.',
-      { retryAfter }
+      `Muitas tentativas. Tente novamente em ${formatarEspera(segundos)}.`,
+      { retry_after_seconds: segundos }
     )
+    this.retryAfterSeconds = segundos
   }
+}
+
+/** "45 segundos", "1 minuto", "15 minutos" */
+function formatarEspera(segundos: number): string {
+  if (segundos < 60) return `${segundos} ${segundos === 1 ? 'segundo' : 'segundos'}`
+  const minutos = Math.ceil(segundos / 60)
+  return `${minutos} ${minutos === 1 ? 'minuto' : 'minutos'}`
 }
 
 export class InternalServerError extends AppError {
@@ -222,8 +237,7 @@ export class ExternalServiceError extends InternalServerError {
 
 export class TooManyRequestsError extends AppError {
   constructor(message: string = 'Muitas requisições. Tente novamente mais tarde.') {
-    // 👇 Ordem correta: (statusCode, errorCode, message)
-    super(429, 'TOO_MANY_REQUESTS' as any, message)
+    super(429, ErrorCodes.TOO_MANY_REQUESTS, message)
   }
 }
 

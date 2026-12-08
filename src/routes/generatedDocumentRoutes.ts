@@ -1,6 +1,4 @@
-import rateLimit from '@fastify/rate-limit'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { rateLimitErrorResponse } from '../plugins/ratelimit.js'
 import { GeneratedDocumentController } from '../controllers/GeneratedDocumentController.js'
 import { downloadUrlSchema, generateSchema, listSchema, removeSchema, renameSchema, suggestionSchema } from '../schemas/generatedDocumentSchema.js'
 
@@ -22,11 +20,7 @@ export function userRateLimitKey(fastify: FastifyInstance) {
 }
 
 const generatedDocumentRoutes = async (fastify: FastifyInstance) => {
-  // Limitador próprio deste escopo: o plugin global (plugins/ratelimit.ts) não alcança as rotas
-  // por estar encapsulado. Só vale onde a rota declara config.rateLimit.
-  if (!fastify.hasDecorator('rateLimit')) {
-    await fastify.register(rateLimit, { global: false, errorResponseBuilder: rateLimitErrorResponse })
-  }
+  // O limite de 20 gerações por minuto (config.rateLimit abaixo) vem do plugin global (plugins/ratelimit.ts)
 
   fastify.get(
     '/suggestion',

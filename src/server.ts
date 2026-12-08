@@ -2,6 +2,7 @@ import './init.js';
 import cors from '@fastify/cors'
 import { corsOptions } from './config/cors.js'
 import { registerApiRoutes } from './routes/index.js'
+import { trustProxyFromEnv } from './config/proxy.js'
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import swagger from '@fastify/swagger'
 import fastifyEnv from '@fastify/env'
@@ -31,7 +32,11 @@ import { cachePlugin } from './plugins/cachePlugin.js'
 import { setupAssociations } from "./models/setupAssociations.js";
 
 
+const trustProxy = trustProxyFromEnv(process.env['TRUST_PROXY'])
+
 const fastify: FastifyInstance = Fastify({
+  // Spec 004: IP real do cliente vindo do nginx (rate limit por cliente)
+  trustProxy,
   logger: {
     level: process.env.LOG_LEVEL || 'info',
   },
@@ -119,7 +124,7 @@ await fastify.register(cookie, {
 
 await fastify.register(helmetPlugin)
 await fastify.register(cachePlugin)
-await fastify.register(rateLimitPlugin)
+await fastify.register(rateLimitPlugin, { behindProxy: trustProxy !== false })
 await fastify.register(multipart, {
   limits: {
     fileSize: 50 * 1024 * 1024, // 50MB

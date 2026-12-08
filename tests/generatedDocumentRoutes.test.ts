@@ -11,6 +11,7 @@ import { buildTestApp, createActors, type Actors } from './helpers/authTokens.js
 import { minioStore } from './helpers/minioMock.js'
 import { inspectDocx } from './helpers/docxInspect.js'
 import generatedDocumentRoutes from '../src/routes/generatedDocumentRoutes.js'
+import { rateLimitPlugin } from '../src/plugins/ratelimit.js'
 import Conversation from '../src/models/conversation.js'
 import Messages from '../src/models/messages.js'
 import DocumentTemplate from '../src/models/DocumentTemplate.js'
@@ -57,7 +58,12 @@ describe('Rotas /api/generated-documents', () => {
 
   beforeAll(async () => {
     await sequelize.sync({ force: true })
-    app = await buildTestApp(generatedDocumentRoutes, '/gd')
+    // Como no server.ts: o limite da rota (20/min por usuário) vem do plugin global (spec 004).
+    // Limite geral alto só para não interferir nas dezenas de requisições desta suíte.
+    app = await buildTestApp(async (f) => {
+      await f.register(rateLimitPlugin, { globalMax: 10_000 })
+      await f.register(generatedDocumentRoutes)
+    }, '/gd')
     a = await createActors(app)
 
     conversaA = await conversa(a.userA.id, [
