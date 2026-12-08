@@ -50,6 +50,7 @@ interface ParagraphOptions {
 /** Remove caracteres proibidos no XML 1.0 e escapa os especiais. */
 export function escapeXml(texto: string): string {
   return texto
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: remove caracteres de controle proibidos em XML (intencional)
     .replace(/[^\u0009\u000A\u000D -퟿-�\u{10000}-\u{10FFFF}]/gu, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

@@ -12,6 +12,8 @@ COPY . .
 #   docker build --target test .
 FROM deps AS test
 
+# Spec 004: lint (Biome) antes dos testes; erro de lint também impede a publicação
+RUN npm run lint
 RUN npx vitest --run --coverage=false
 
 FROM deps AS build
