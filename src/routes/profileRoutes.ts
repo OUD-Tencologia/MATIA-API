@@ -1,3 +1,4 @@
+import { authorize } from '../middleware/authorize.js'
 import type { FastifyInstance } from 'fastify'
 // Alterado para importar a classe estática diretamente
 import { ProfileController } from '../controllers/ProfileController.js'
@@ -9,6 +10,12 @@ import {
 } from '../schemas/profileSchema.js'
 import {AuthController} from "../controllers/AuthController.js";
 import { AvatarController } from '../controllers/AvatarController.js'
+
+/**
+ * Gestão de usuários (listar, criar, editar, apagar): só ADMIN (na própria empresa) e SUPER-ADMIN.
+ * Antes bastava estar logado — um USER conseguia criar, apagar ou promover usuários.
+ */
+const apenasAdmins = authorize('ADMIN', 'SUPER-ADMIN')
 
 const profileRoutes = async (fastify: FastifyInstance) => {
     // 1. PRIMEIRO: A rota estática /me (O "Eu" profissional)
@@ -97,7 +104,7 @@ const profileRoutes = async (fastify: FastifyInstance) => {
                 summary: 'Busca um usuário pelo seu ID',
                 // ...
             },
-            preHandler: [fastify.authenticate],
+            preHandler: [fastify.authenticate, apenasAdmins],
         },
         ProfileController.buscar
     )
@@ -112,7 +119,7 @@ const profileRoutes = async (fastify: FastifyInstance) => {
                 body: createProfileSchema.body,
             },
             // 🔒 ADICIONADO: Obrigatório estar logado para criar um perfil dentro da empresa
-            preHandler: [fastify.authenticate],
+            preHandler: [fastify.authenticate, apenasAdmins],
             config: {
                 rateLimit: {
                     max: 3,
@@ -131,7 +138,7 @@ const profileRoutes = async (fastify: FastifyInstance) => {
                 tags: ['Profile'],
                 summary: 'Lista todos os usuários da empresa',
             },
-            preHandler: [fastify.authenticate],
+            preHandler: [fastify.authenticate, apenasAdmins],
         },
         ProfileController.listar
     )
@@ -146,7 +153,7 @@ const profileRoutes = async (fastify: FastifyInstance) => {
                 params: profileParamsSchema.params,
                 body: updateProfileSchema.body,
             },
-            preHandler: [fastify.authenticate],
+            preHandler: [fastify.authenticate, apenasAdmins],
         },
         ProfileController.atualizar
     )
@@ -160,7 +167,7 @@ const profileRoutes = async (fastify: FastifyInstance) => {
                 summary: 'Deleta um usuário pelo ID',
                 params: profileParamsSchema.params,
             },
-            preHandler: [fastify.authenticate],
+            preHandler: [fastify.authenticate, apenasAdmins],
         },
         ProfileController.excluir
     )

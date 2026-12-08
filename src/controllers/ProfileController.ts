@@ -2,6 +2,9 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { ProfileService } from '../services/ProfileService.js';
 import type { CreateUserDTO, UpdateUserDTO } from '../dtos/UserDTO.js';
 
+/** Campos que o próprio usuário pode alterar em PUT /profile/me (senha tem rota própria). */
+const CAMPOS_EDITAVEIS_PELO_PROPRIO = new Set(['nome', 'email', 'telefone', 'area_juridica', 'data_nascimento', 'avatar_url'])
+
 export class ProfileController {
 
   /**
@@ -33,7 +36,12 @@ export class ProfileController {
   static async atualizarSelf(request: FastifyRequest, reply: FastifyReply) {
     try {
       const { id, role, empresa_id } = request.user as { id: string; role: string; empresa_id: string | null };
-      const data = request.body as UpdateUserDTO;
+      const corpo = (request.body ?? {}) as Record<string, unknown>;
+      // Só os dados pessoais: papel, status, empresa, permissões e contadores de consumo NÃO são
+      // alteráveis pelo próprio usuário (antes, { role: 'SUPER-ADMIN' } era gravado como veio).
+      const data = Object.fromEntries(
+        Object.entries(corpo).filter(([campo]) => CAMPOS_EDITAVEIS_PELO_PROPRIO.has(campo))
+      ) as UpdateUserDTO;
 
       // Mantemos role e empresa_id aqui para validar a permissão de escrita no banco
       const atualizado = await ProfileService.atualizar(id, role, empresa_id, data);
@@ -72,10 +80,10 @@ export class ProfileController {
    * ➕ CRIAR USUÁRIO
    */
   static async criar(request: FastifyRequest, reply: FastifyReply) {
-    const { empresa_id } = request.user as { empresa_id: string | null };
+    const { empresa_id, role } = request.user as { empresa_id: string | null; role: string };
     const data = request.body as CreateUserDTO;
 
-    const novoUsuario = await ProfileService.cadastrar(data, empresa_id);
+    const novoUsuario = await ProfileService.cadastrar(data, empresa_id, role);
 
     return reply.status(201).send({
       success: true,

@@ -24,7 +24,8 @@ export async function createProfile(request: CreateTestProfileRequest) {
       ...body,
       role,
     } as CreateUserDTO,
-    empresaId
+    empresaId,
+    'SUPER-ADMIN' // fixture: criada como se fosse pelo super administrador
   )
 
   return { success: true as const, data }
