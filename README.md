@@ -11,6 +11,7 @@ API REST desenvolvida com **Fastify + TypeScript** para o sistema **Matia Legal 
 - [Funcionalidades](#-funcionalidades)
 - [Documentos Word, templates e assinatura](#-documentos-word-templates-e-assinatura)
 - [Segurança](#-segurança)
+- [Integração com o motor de IA](#-integração-com-o-motor-de-ia-api-rag-matia)
 - [Instalação](#-instalação)
 - [Variáveis de Ambiente](#-variáveis-de-ambiente)
 - [Executando o Projeto](#-executando-o-projeto)
@@ -91,7 +92,9 @@ API REST desenvolvida com **Fastify + TypeScript** para o sistema **Matia Legal 
 - ✅ CRUD completo de usuários (profiles)
 - ✅ Gerenciamento de documentos
 - ✅ Sistema de conversas e mensagens
-- ✅ Chat com integração a LLM (OpenAI)
+- ✅ Chat jurídico com o motor de IA (Api-Rag-Matia), com fontes, validação, risco e custo
+- ✅ Perguntas sobre documentos enviados (PDF, TXT, PNG, JPEG até 15 MB)
+- ✅ Idempotência: reenvio da mesma pergunta não gera nova resposta nem nova cobrança
 - ✅ Tags e categorização de documentos
 - ✅ Análise de documentos
 - ✅ Logs de atividade e auditoria
@@ -147,14 +150,9 @@ Funcionalidades da spec `001-docx-template-signature` (detalhes em `specs/001-do
 
 ### Configuração de CORS
 
-```typescript
-origin: [
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'https://matia-legal-ai.vercel.app',
-  'https://www.matia.com.br',
-]
-```
+Em `src/config/cors.ts` (testado em `tests/ragOperations.test.ts`): origens locais, `http://192.168.17.16`
+e o `FRONTEND_URL` do `.env`. Cabeçalhos aceitos: `Content-Type`, `Authorization`, `X-Requested-With` e
+`Idempotency-Key`; expõe `Retry-After`.
 
 ### Rate Limiting
 
@@ -163,6 +161,28 @@ origin: [
 | Global | 100 requisições | 1 minuto |
 | Login (`/api/auth/login`) | 5 requisições | 15 minutos |
 | Registro (`/api/profile/profile`) | 3 requisições | 1 hora |
+
+---
+
+## 🤖 Integração com o motor de IA (Api-Rag-Matia)
+
+Spec: `specs/003-rag-integration-acceptance` (na raiz do workspace). Resumo do que vale para quem mexe aqui:
+
+- **Um único cliente**: toda chamada ao RAG passa por `src/services/rag/RagClient.ts`, que monta a
+  identidade (`company_id`/`user_id` no corpo e em `X-MATIA-Company-ID`/`X-MATIA-User-ID`), a chave do
+  gateway e a configuração de LLM padrão (tela "Config. LLMs"). Nada disso vem do navegador.
+- **Idempotência**: `POST /api/matia/ask`, `/api/documents/ask` e `/api/documents/upload` exigem o
+  cabeçalho `Idempotency-Key` (16–128 caracteres `[A-Za-z0-9_-]`). Cada operação fica em `rag_operations`
+  (único por usuário + tipo + chave) com a impressão digital do pedido:
+  - mesma chave e mesmo pedido concluído → replay do resultado gravado, sem chamar o RAG nem somar consulta;
+  - mesma chave com pedido diferente → `409 IDEMPOTENCY_KEY_CONFLICT`;
+  - resultado desconhecido (tempo esgotado, rede) → `504 OPERATION_UNCERTAIN`; o usuário verifica com a mesma chave.
+- **Custo**: lido de `metadata.cost` do RAG. `brl: null` é pendente (conta em `consultas_custo_pendente`),
+  nunca zero.
+- **Upload**: tipo conferido pelo conteúdo (`src/utils/fileSignature.ts`), limite `MATIA_DOCUMENT_MAX_BYTES`;
+  ordem RAG → MinIO → banco, e o objeto é apagado se algo falhar depois de gravá-lo. O `document_id` do RAG
+  fica só no banco; a API devolve o ID local.
+- **Erros**: tabela completa no Swagger (`/docs`) de cada rota acima e em `contracts/api.md` A.6 da spec.
 
 ---
 
@@ -236,6 +256,11 @@ MATIA_RAG_BASE_URL=http://localhost:4001
 MATIA_RAG_API_KEY=
 # Envia o tipo de peça (contestacao, peticao_inicial...) ao RAG no /ask. Ligar só quando o RAG aceitar o campo.
 MATIA_RAG_SEND_DOCUMENT_TYPE=false
+# Prazos das chamadas ao RAG (ms). Um pouco acima dos do RAG (120 s / 900 s); o nginx espera 150 s / 960 s
+MATIA_RAG_TIMEOUT_MS=130000
+MATIA_RAG_DOCUMENT_TIMEOUT_MS=910000
+# Limite do upload de documentos, em bytes (decimal: 15 MB)
+MATIA_DOCUMENT_MAX_BYTES=15000000
 
 # Documentos: fuso das datas por extenso ("Cuiabá, 3 de dezembro de 2026")
 APP_TIMEZONE=America/Cuiaba

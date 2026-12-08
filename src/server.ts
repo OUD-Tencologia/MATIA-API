@@ -165,7 +165,7 @@ await fastify.register(swagger, {
   openapi: {
     info: {
       title: 'Matia Legal AI API',
-      description: 'API completa para chatbot jurídico com IA',
+      description: 'API do MATIA (chat jurídico com IA). As rotas que chamam o motor de IA (POST /matia/ask, /documents/ask e /documents/upload) exigem o cabeçalho Idempotency-Key: a mesma chave identifica a mesma operação em qualquer reenvio.',
       version: '1.0.0',
     },
     servers: [

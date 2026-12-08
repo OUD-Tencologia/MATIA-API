@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { ChatMatiaController } from '../controllers/ChatMatiaController.js';
 import type { AskQuestionDTO } from '../dtos/ChatDTO.js';
+import { ERROS_DAS_ROTAS_RAG } from '../schemas/ragDocs.js'
 
 const chatMatiaRoutes = async (fastify: FastifyInstance) => {
 
@@ -11,7 +12,7 @@ const chatMatiaRoutes = async (fastify: FastifyInstance) => {
             schema: {
                 tags: ['Matia AI'],
                 summary: 'Faz uma pergunta jurídica para a IA (RAG)',
-                description: 'Envia a pergunta para o motor Python, valida a empresa/SaaS e retorna a resposta com fontes.',
+                description: 'Envia a pergunta ao RAG com a configuração de LLM padrão do backend e devolve resposta, fontes, validação, risco e custo. Exige Idempotency-Key. Pedido só de Word devolve kind=docx_offer sem chamar o RAG.' + ERROS_DAS_ROTAS_RAG,
                 security: [{ bearerAuth: [] }],
                 headers: {
                     type: 'object',

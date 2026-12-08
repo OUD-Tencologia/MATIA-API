@@ -5,6 +5,9 @@ import { RagOperationRepository } from '../repositories/RagOperationRepository.j
 import Conversation from '../models/conversation.js'
 import Messages from '../models/messages.js'
 import { DocumentNotFoundError, InternalServerError } from '../errors/errors.js'
+import { Logger } from '../utils/logger.js'
+
+const log = new Logger()
 
 /** confidence / validation_status / risk_level gravados no metadata da resposta (null se ausentes). */
 function validacaoDaMensagem(metadata: Record<string, unknown> | null | undefined) {
@@ -73,7 +76,7 @@ export class ConversationService {
         try {
             return await ConversationRepository.findAllByUser(userId, page, limit, filtros)
         } catch (error: any) {
-            console.error('[ConversationService] Erro ao listar conversas:', error.message)
+            log.error('[ConversationService] Erro ao listar conversas', error as Error, { userId })
             throw new InternalServerError('Não foi possível listar as conversas.')
         }
     }
@@ -123,7 +126,7 @@ export class ConversationService {
             return { ...result, messages }
         } catch (error: any) {
             if (error instanceof DocumentNotFoundError) throw error
-            console.error('[ConversationService] Erro ao buscar mensagens:', error.message)
+            log.error('[ConversationService] Erro ao buscar mensagens', error as Error, { userId })
             throw new InternalServerError('Não foi possível buscar as mensagens.')
         }
     }
