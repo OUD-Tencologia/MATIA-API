@@ -4,6 +4,7 @@ import loginRoutes from './loginRoutes.js'
 import companyRoutes from './companyRoutes.js'
 import profileRoutes from './profileRoutes.js'
 import transcriptionRoutes from './transcriptionRoutes.js'
+import dashboardRoutes from './dashboardRoutes.js'
 import chatMatiaRoutes from './chatMatiaRoutes.js'
 import llmConfigRoutes from './llmConfigRoutes.js'
 import conversationsRoutes from './conversationRoutes.js'
@@ -23,6 +24,7 @@ export async function registerApiRoutes(fastify: FastifyInstance): Promise<void>
   await fastify.register(companyRoutes, { prefix: '/api/companies' })
   await fastify.register(profileRoutes, { prefix: '/api/profile' })
   await fastify.register(transcriptionRoutes, { prefix: '/api' })
+  await fastify.register(dashboardRoutes, { prefix: '/api' })
   await fastify.register(chatMatiaRoutes, { prefix: '/api' })
   await fastify.register(llmConfigRoutes, { prefix: '/api/llm-config' })
   await fastify.register(conversationsRoutes, { prefix: '/api/conversations' })

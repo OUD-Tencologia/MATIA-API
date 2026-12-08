@@ -47,6 +47,12 @@ function tokens(usage: Obj | null, categoria: string): number {
     return isObj(bloco) ? (numberOrNull(bloco['total_tokens']) ?? 0) : 0
 }
 
+/** Tokens de uma operação: `usage.llm.total_tokens + usage.embedding.total_tokens` (ausente = 0). */
+export function totalTokens(usage: unknown): number {
+    const u = isObj(usage) ? usage : null
+    return tokens(u, 'llm') + tokens(u, 'embedding')
+}
+
 export function extractBilling(resposta: unknown): RagBilling {
     const data: Obj = isObj(resposta) ? resposta : {}
     const metadata: Obj = isObj(data['metadata']) ? (data['metadata'] as Obj) : {}
@@ -72,7 +78,7 @@ export function extractBilling(resposta: unknown): RagBilling {
         pricingStatus: stringOrNull(total?.['pricing_status']),
         exchangeStatus: stringOrNull(cambio?.['exchange_status']),
         usageSource,
-        totalTokens: tokens(usage, 'llm') + tokens(usage, 'embedding'),
+        totalTokens: totalTokens(usage),
     }
 }
 
