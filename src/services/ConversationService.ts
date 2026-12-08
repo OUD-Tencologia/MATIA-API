@@ -6,6 +6,18 @@ import Conversation from '../models/conversation.js'
 import Messages from '../models/messages.js'
 import { DocumentNotFoundError, InternalServerError } from '../errors/errors.js'
 
+/** confidence / validation_status / risk_level gravados no metadata da resposta (null se ausentes). */
+function validacaoDaMensagem(metadata: Record<string, unknown> | null | undefined) {
+    const meta = metadata ?? {}
+    const numero = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+    const texto = (v: unknown) => (typeof v === 'string' && v ? v : null)
+    return {
+        confidence: numero(meta['confidence']),
+        validation_status: texto(meta['validation_status']),
+        risk_level: texto(meta['risk_level']),
+    }
+}
+
 export class ConversationService {
 
     // ─────────────────────────────────────────────
@@ -91,7 +103,13 @@ export class ConversationService {
             const messages = await Promise.all(
                 result.messages.map(async (m: any) => {
                     const operacao = operacoes.get(m.id)
-                    const comDocs = { ...m, documents: documentos.get(m.id) ?? [], ...(operacao ? { operation: operacao } : {}) }
+                    const comDocs = {
+                        ...m,
+                        documents: documentos.get(m.id) ?? [],
+                        ...(operacao ? { operation: operacao } : {}),
+                        // Resposta da IA: validação e risco como vieram do RAG (spec 003, A.5); antigas → null
+                        ...(m.role === 'assistant' ? validacaoDaMensagem(m.metadata) : {}),
+                    }
                     const pdfObject = m.metadata?.pdf_object
                     if (!pdfObject) return comDocs
                     try {

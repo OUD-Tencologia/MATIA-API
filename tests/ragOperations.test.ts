@@ -15,6 +15,7 @@ import sequelize from './helpers/registerAllModels.js'
 import { buildTestApp, createActors, type Actors } from './helpers/authTokens.js'
 import chatMatiaRoutes from '../src/routes/chatMatiaRoutes.js'
 import documentsRoutes from '../src/routes/documentsRoutes.js'
+import conversationsRoutes from '../src/routes/conversationRoutes.js'
 import { corsOptions } from '../src/config/cors.js'
 import LlmConfig from '../src/models/LlmConfig.js'
 import Conversation from '../src/models/conversation.js'
@@ -63,6 +64,7 @@ beforeAll(async () => {
     app = await buildTestApp(async (f) => {
         await f.register(chatMatiaRoutes)
         await f.register(documentsRoutes, { prefix: '/documents' })
+        await f.register(conversationsRoutes, { prefix: '/conversations' })
     }, '/api')
     a = await createActors(app)
     await LlmConfig.create({
@@ -274,5 +276,44 @@ describe('CORS', () => {
         expect(res.statusCode).toBe(204)
         expect(String(res.headers['access-control-allow-headers']).toLowerCase()).toContain('idempotency-key')
         await f.close()
+    })
+})
+
+describe('Histórico ao reabrir (US6)', () => {
+    const historico = async (conversa: string) => {
+        const res = await app.inject({ method: 'GET', url: `/api/conversations/${conversa}/messages`, headers: a.userA.auth })
+        expect(res.statusCode).toBe(200)
+        return ((res.json().data ?? res.json()).messages as any[])
+    }
+
+    it('resposta documental volta com fontes (ID local, páginas), validação e risco iguais aos da 1ª exibição', async () => {
+        axiosPost.mockResolvedValueOnce(casos[1]!.resposta('Resposta com fonte.'))
+        const original = (await app.inject({
+            method: 'POST', url: '/api/documents/ask', headers: { ...a.userA.auth, 'idempotency-key': novaChave() },
+            payload: { question: 'Qual a cláusula?', conversation_id: conversaDocs },
+        })).json().data
+
+        const resposta = (await historico(conversaDocs)).find((m) => m.id === original.message_id)
+        expect(resposta.content).toBe(original.answer)
+        expect(resposta.metadata.sources).toEqual(original.sources)
+        expect(resposta.metadata.sources[0]).toMatchObject({ document_id: docLocalId, page_start: 2, page_end: 3 })
+        expect(resposta).toMatchObject({ confidence: 0.82, validation_status: 'validado', risk_level: 'baixo' })
+        expect(JSON.stringify(resposta)).not.toContain('rag-doc-1')
+    })
+
+    it('resposta do chat também; mensagens antigas sem esses campos voltam com null', async () => {
+        axiosPost.mockResolvedValueOnce(respostaRag('Resposta do chat.', { sources: [{ titulo: 'CPC', artigo: '335', trecho: 'prazo', score: 0.9 }] }))
+        const original = (await app.inject({
+            method: 'POST', url: '/api/matia/ask', headers: { ...a.userA.auth, 'idempotency-key': novaChave() },
+            payload: { question: 'Prazo da contestação?' },
+        })).json()
+        await Messages.create({ conversations_id: original.conversation_id, role: 'assistant', content: 'Antiga.', metadata: { model: 'x' } } as any)
+
+        const lista = await historico(original.conversation_id)
+        const resposta = lista.find((m) => m.id === original.message_id)
+        expect(resposta.metadata.sources[0]).toMatchObject({ titulo: 'CPC', artigo: '335' })
+        expect(resposta).toMatchObject({ confidence: 0.82, validation_status: 'validado', risk_level: 'baixo' })
+        const antiga = lista.find((m) => m.content === 'Antiga.')
+        expect(antiga).toMatchObject({ confidence: null, validation_status: null, risk_level: null })
     })
 })
