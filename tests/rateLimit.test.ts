@@ -14,13 +14,15 @@ import { rateLimitPlugin } from '../src/plugins/ratelimit.js'
 import healthRoutes from '../src/routes/healthRoutes.js'
 import loginRoutes from '../src/routes/loginRoutes.js'
 import { ErrorCodes } from '../src/errors/errorCodes.js'
+import { trustProxyFromEnv } from '../src/config/proxy.js'
 
 const NGINX = '172.18.0.5'
 let app: FastifyInstance | undefined
 
-async function montar(opts: { trustProxy?: number | false; logs?: string[] } = {}) {
+async function montar(opts: { trustProxy?: string; logs?: string[] } = {}) {
     const f = Fastify({
-        trustProxy: opts.trustProxy ?? false,
+        // Como no server.ts: o valor de TRUST_PROXY passa por trustProxyFromEnv
+        trustProxy: trustProxyFromEnv(opts.trustProxy),
         ...(opts.logs
             ? { logger: { level: 'warn', stream: { write: (linha: string) => opts.logs?.push(linha) } } }
             : {}),
@@ -79,7 +81,7 @@ describe('Rate limit global (US2)', () => {
     })
 
     it('com TRUST_PROXY=1, o endereço informado pelo nginx decide o cliente', async () => {
-        const f = await montar({ trustProxy: 1 })
+        const f = await montar({ trustProxy: '1' })
         for (let i = 0; i < 6; i++) {
             await loginErrado(f, { remoteAddress: NGINX, headers: { 'x-forwarded-for': '200.1.1.1' } })
         }
@@ -91,7 +93,7 @@ describe('Rate limit global (US2)', () => {
     })
 
     it('com TRUST_PROXY=1, só o último salto conta: um X-Forwarded-For forjado pelo cliente não troca o endereço', async () => {
-        const f = await montar({ trustProxy: 1 })
+        const f = await montar({ trustProxy: '1' })
         for (let i = 0; i < 6; i++) {
             await loginErrado(f, { remoteAddress: NGINX, headers: { 'x-forwarded-for': `9.9.9.${i}, 200.1.1.1` } })
         }
@@ -128,7 +130,7 @@ describe('Rate limit global (US2)', () => {
 
     it('avisa uma vez no log quando TRUST_PROXY está ligado e o proxy não informa o cliente', async () => {
         const logs: string[] = []
-        const f = await montar({ trustProxy: 1, logs })
+        const f = await montar({ trustProxy: '1', logs })
         await f.inject({ method: 'GET', url: '/api/ping', remoteAddress: NGINX })
         await f.inject({ method: 'GET', url: '/api/ping', remoteAddress: NGINX })
         const avisos = logs.filter((l) => l.includes('X-Forwarded-For'))
@@ -141,7 +143,10 @@ describe('TRUST_PROXY (config/proxy.ts)', () => {
         const { trustProxyFromEnv } = await import('../src/config/proxy.js')
         expect(trustProxyFromEnv(undefined)).toBe(false)
         expect(trustProxyFromEnv('  ')).toBe(false)
-        expect(trustProxyFromEnv('1')).toBe(1)
+        const umSalto = trustProxyFromEnv('1') as (endereco: string, salto: number) => boolean
+        expect(typeof umSalto).toBe('function') // Fastify ≥ 5.12 não aceita contagem numérica (spec 005)
+        expect([umSalto('172.18.0.5', 0), umSalto('9.9.9.9', 1)]).toEqual([true, false])
+        expect(trustProxyFromEnv('0')).toBe(false)
         expect(trustProxyFromEnv('172.18.0.0/16, 127.0.0.1')).toEqual(['172.18.0.0/16', '127.0.0.1'])
     })
 })
