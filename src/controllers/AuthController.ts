@@ -185,9 +185,12 @@ export class AuthController {
 
             const result = await AuthService.changePassword(userId, currentPassword, newPassword);
 
+            // Spec 005 (R9): cookie da sessão nova; as outras sessões deixam de renovar
+            if (result.refreshToken) reply.setCookie('refreshToken', result.refreshToken, COOKIE_OPTIONS);
             return reply.status(200).send({
                 success: true,
-                message: result.message
+                message: result.message,
+                token: result.token
             });
         } catch (error: any) {
             return reply.status(400).send({
@@ -216,9 +219,12 @@ export class AuthController {
             // Chama o nosso novo método no Service
             const result = await AuthService.changeFirstAccessPassword(userId, currentPassword, newPassword);
 
+            // Spec 005 (R9): cookie da sessão nova; as outras sessões deixam de renovar
+            if (result.refreshToken) reply.setCookie('refreshToken', result.refreshToken, COOKIE_OPTIONS);
             return reply.status(200).send({
                 success: true,
-                message: result.message
+                message: result.message,
+                token: result.token
             });
 
         } catch (error: any) {

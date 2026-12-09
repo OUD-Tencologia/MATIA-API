@@ -20,6 +20,17 @@ function preAuthKey(): Buffer {
     return crypto.createHmac('sha256', jwtSecret()).update('matia:2fa-pre-auth').digest()
 }
 
+/**
+ * Spec 005 (research R8): hash fixo de custo 12 (igual ao dos usuários), comparado quando o e-mail não existe,
+ * para que e-mail inexistente e senha errada gastem o mesmo tempo.
+ */
+const HASH_SEM_USUARIO = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 12)
+
+/** Spec 005 (research R10): o token de recuperação é guardado como SHA-256; o e-mail leva o original. */
+function hashDoTokenDeRecuperacao(token: string): string {
+    return crypto.createHash('sha256').update(token).digest('hex')
+}
+
 function jwtSecret(): string {
     const segredo = process.env.JWT_SECRET
     if (!segredo) throw new InternalServerError('JWT_SECRET não configurado.')
@@ -36,8 +47,12 @@ export class AuthService {
 
     // 1. LOGIN FASE 1: Credenciais
     static async login(data: LoginRequestDTO): Promise<any> {
+        // Spec 005 (R8): e-mail inexistente, senha errada e inativo → mesma resposta e o mesmo bcrypt
         const userInstance = await UserRepository.findByEmail(data.email);
-        if (!userInstance) throw new UnauthorizedError('Credenciais inválidas');
+        if (!userInstance) {
+            await bcrypt.compare(data.profile_password, HASH_SEM_USUARIO);
+            throw new InvalideCredentialsError();
+        }
 
         const user = userInstance.get({ plain: true });
 
@@ -188,8 +203,10 @@ export class AuthService {
         );
 
         // Refresh Token: Longo (7 dias) - O navegador guarda no Cookie
+        // Spec 005: jti aleatório — cada sessão tem um token único (dois logins no mesmo segundo geravam o
+        // mesmo token, e a revogação por troca de senha não distinguia as sessões)
         const refreshToken = jwt.sign(
-            payload,
+            { ...payload, jti: crypto.randomUUID() },
             jwtRefreshSecret(),
             { expiresIn: '7d' }
         );
@@ -261,7 +278,7 @@ export class AuthService {
 
         // 2. Salva no banco
         await user.update({
-            password_reset_token: token,
+            password_reset_token: hashDoTokenDeRecuperacao(token),
             password_reset_expires: expires
         });
 
@@ -275,7 +292,7 @@ export class AuthService {
         // 1. Busca o usuário pelo token e verifica se não expirou
         const user = await Profile.findOne({
             where: {
-                password_reset_token: token,
+                password_reset_token: hashDoTokenDeRecuperacao(token),
                 password_reset_expires: { [Op.gt]: new Date() } // Op.gt = Maior que agora
             }
         });
@@ -286,11 +303,12 @@ export class AuthService {
         const salt = await bcrypt.genSalt(10);
         const hashedPassword = await bcrypt.hash(newPassword, salt);
 
-        // 3. Atualiza a senha e limpa o token
+        // 3. Atualiza a senha, limpa o token e encerra as sessões renováveis (spec 005, R9)
         await user.update({
             profile_password: hashedPassword,
             password_reset_token: null,
-            password_reset_expires: null
+            password_reset_expires: null,
+            refresh_token: null
         });
 
         return { message: 'Senha alterada com sucesso!' };
@@ -315,7 +333,9 @@ export class AuthService {
             profile_password: hashedPassword
         });
 
-        return { message: 'Senha alterada com sucesso!' };
+        // Spec 005 (R9): sessão nova para quem trocou; o refresh_token anterior (outras sessões) deixa de valer
+        const tokens = await this.generateFinalTokens(user.get({ plain: true }));
+        return { message: 'Senha alterada com sucesso!', token: tokens.token, refreshToken: tokens.refreshToken };
     }
 
 
@@ -336,7 +356,10 @@ export class AuthService {
         // 4. Dispara a atualização dupla lá no nosso Repository!
         await UserRepository.updatePasswordAndFirstAccess(userId, hashedPassword);
 
-        return { message: 'Senha inicial alterada com sucesso! Acesso liberado.' };
+        // Spec 005 (R9): sessão nova (relê o perfil: primeiro_acesso acabou de mudar)
+        const atualizado = await Profile.unscoped().findByPk(userId);
+        const tokens = await this.generateFinalTokens(atualizado!.get({ plain: true }));
+        return { message: 'Senha inicial alterada com sucesso! Acesso liberado.', token: tokens.token, refreshToken: tokens.refreshToken };
     }
 
     static async logout(): Promise<{ message: string }> {
