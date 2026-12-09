@@ -109,6 +109,11 @@ export class ProfileService {
             data.profile_password = await bcrypt.hash(data.profile_password, salt);
         }
 
+        // Spec 005: inativar encerra a sessão renovável (o acesso em curso expira em até 15 min)
+        if (data.status === 'inativo') {
+            (data as UpdateUserDTO & { refresh_token?: string | null }).refresh_token = null;
+        }
+
         const atualizado = await UserRepository.update(id, role, empresaId, data);
         if (!atualizado) throw new UserNotFoundError();
 

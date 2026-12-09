@@ -16,6 +16,17 @@ declare module 'fastify' {
     ) => Promise<void>
   }
 }
+/**
+ * Spec 005 (research R2): só o token de acesso vale nas rotas. O da primeira etapa do 2FA já falha na
+ * assinatura (chave derivada); esta checagem cobre o formato antigo ({ isPreAuth }) e qualquer `typ` novo.
+ */
+export function isAccessTokenPayload(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object') return false
+  const p = payload as { isPreAuth?: unknown; typ?: unknown }
+  if (p.isPreAuth) return false
+  return p.typ === undefined || p.typ === 'access'
+}
+
 export default fp(async (fastify: FastifyInstance) => {
   const SECRET_KEY = process.env.JWT_SECRET
 
@@ -31,6 +42,7 @@ export default fp(async (fastify: FastifyInstance) => {
     async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         await request.jwtVerify()
+        if (!isAccessTokenPayload(request.user)) throw new Error('não é token de acesso')
       } catch (err) {
         reply
           .code(401)

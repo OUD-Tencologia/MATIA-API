@@ -10,6 +10,28 @@ import Profile from "../models/profile.js";
 import {MailService} from "../services/MailService.js";
 import {Op} from "sequelize";
 
+/**
+ * Spec 005 (research R2): o token da primeira etapa do 2FA é assinado com uma chave DERIVADA do JWT_SECRET.
+ * Assim o @fastify/jwt (que verifica com o JWT_SECRET) recusa esse token em toda rota, e a segunda etapa
+ * recusa o token de acesso. Sem segredo novo para configurar.
+ */
+const PRE_AUTH_TYP = 'pre-auth'
+function preAuthKey(): Buffer {
+    return crypto.createHmac('sha256', jwtSecret()).update('matia:2fa-pre-auth').digest()
+}
+
+function jwtSecret(): string {
+    const segredo = process.env.JWT_SECRET
+    if (!segredo) throw new InternalServerError('JWT_SECRET não configurado.')
+    return segredo
+}
+
+function jwtRefreshSecret(): string {
+    const segredo = process.env.JWT_REFRESH_SECRET
+    if (!segredo) throw new InternalServerError('JWT_REFRESH_SECRET não configurado.')
+    return segredo
+}
+
 export class AuthService {
 
     // 1. LOGIN FASE 1: Credenciais
@@ -21,13 +43,11 @@ export class AuthService {
 
         const passwordMatch = await bcrypt.compare(data.profile_password, user.profile_password);
         if (!passwordMatch) throw new InvalideCredentialsError();
+        // Spec 005: inativo recebe a mesma resposta de senha errada (depois do bcrypt, mesmo tempo)
+        if (user.status !== 'ativo') throw new InvalideCredentialsError();
 
         if (user.two_factor_enabled) {
-            const preAuthToken = jwt.sign(
-                { id: user.id, isPreAuth: true },
-                process.env.JWT_SECRET || 'secret_key',
-                { expiresIn: '5m' }
-            );
+            const preAuthToken = jwt.sign({ id: user.id, typ: PRE_AUTH_TYP }, preAuthKey(), { expiresIn: '5m' });
 
             return {
                 requires_2fa: true,
@@ -42,13 +62,14 @@ export class AuthService {
     // 2. LOGIN FASE 2: Verificação do Código TOTP
     static async login2FA(preAuthToken: string, token2fa: string | number): Promise<LoginResponseDTO> {
         try {
-            const decoded = jwt.verify(preAuthToken, process.env.JWT_SECRET || 'secret_key') as any;
-            if (!decoded.isPreAuth) throw new UnauthorizedError('Token inválido');
+            const decoded = jwt.verify(preAuthToken, preAuthKey()) as { id?: string; typ?: string };
+            if (decoded.typ !== PRE_AUTH_TYP || !decoded.id) throw new UnauthorizedError('Token inválido');
 
             const userInstance = await UserRepository.findByIdForAuth(decoded.id);
             if (!userInstance) throw new UnauthorizedError('Usuário não encontrado');
 
             const user = userInstance.get({ plain: true });
+            if (user.status !== 'ativo') throw new InvalideCredentialsError();
 
             if (!user.two_factor_secret) {
                 throw new UnauthorizedError('Configuração 2FA não encontrada');
@@ -162,14 +183,14 @@ export class AuthService {
         // Access Token: Curto (15 minutos) - O Front-end usa no Header
         const token = jwt.sign(
             payload,
-            process.env.JWT_SECRET || 'secret_key',
+            jwtSecret(),
             { expiresIn: '15m' }
         );
 
         // Refresh Token: Longo (7 dias) - O navegador guarda no Cookie
         const refreshToken = jwt.sign(
             payload,
-            process.env.JWT_REFRESH_SECRET || 'refresh_secret_key',
+            jwtRefreshSecret(),
             { expiresIn: '7d' }
         );
 
@@ -194,15 +215,12 @@ export class AuthService {
     // 2. VALIDAÇÃO E RENOVAÇÃO DO TOKEN (Adicione esta nova função)
     static async refreshAccessToken(tokenFromCookie: string): Promise<LoginResponseDTO> {
         if (!tokenFromCookie) {
-            throw new Error('Refresh token não fornecido. Faça login novamente.');
+            throw new UnauthorizedError('Refresh token não fornecido. Faça login novamente.');
         }
 
         try {
             // 1. Verifica se a assinatura do token é válida e se ele não expirou (matemática do JWT)
-            const decoded = jwt.verify(
-                tokenFromCookie,
-                process.env.JWT_REFRESH_SECRET || 'refresh_secret_key'
-            ) as any;
+            const decoded = jwt.verify(tokenFromCookie, jwtRefreshSecret()) as any;
 
             // 2. Busca o usuário no banco usando os dados do payload
             // O seu método findById usa .unscoped(), então ele já traz o refresh_token oculto
@@ -218,13 +236,17 @@ export class AuthService {
             if (user.refresh_token !== tokenFromCookie) {
                 throw new Error('Sessão inválida ou revogada. Faça login novamente.');
             }
+            // Spec 005: usuário inativo não renova a sessão
+            if (user.status !== 'ativo') {
+                throw new Error('Usuário inativo.');
+            }
 
             // 4. Tudo válido! Gera novos tokens (renovando por mais 15m e 7d) e atualiza o banco
             return await this.generateFinalTokens(user);
 
         } catch (error) {
-            // Cai aqui se o token passou dos 7 dias, foi adulterado, ou se os checks acima falharem
-            throw new Error('Sessão expirada ou inválida. Faça login novamente.');
+            // Cai aqui se o token passou dos 7 dias, foi adulterado, ou se os checks acima falharem (401, spec 005)
+            throw new UnauthorizedError('Sessão expirada ou inválida. Faça login novamente.');
         }
     }
 
