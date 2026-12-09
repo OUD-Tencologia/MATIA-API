@@ -19,6 +19,7 @@ export const ERROS_DAS_ROTAS_RAG = `
 | 415 | \`UNSUPPORTED_MEDIA_TYPE\` | Não |
 | 422 | \`RAG_REQUEST_REJECTED\` (regra de negócio do motor de IA) | Não |
 | 429 | \`RAG_RATE_LIMITED\` (\`Retry-After\`, \`details.retry_after_seconds\`) | Depois do prazo, mesma chave |
+| 429 | \`ERR_7000\` (limite de pedidos do MATIA; \`Retry-After\`, \`details.retry_after_seconds\`) | Depois do prazo, mesma chave |
 | 502/503 | \`RAG_UNAVAILABLE\` / \`AI_CONFIG_MISSING\` | Mesma chave, quando o serviço voltar |
 | 504 | \`OPERATION_UNCERTAIN\` (resultado desconhecido) | "Verificar" com a mesma chave; nunca chave nova |
 
