@@ -9,6 +9,7 @@ import * as OTPAuth from 'otpauth';
 import Profile from "../models/profile.js";
 import {MailService} from "../services/MailService.js";
 import {Op} from "sequelize";
+import { BCRYPT_ROUNDS, hashPassword, precisaRefazerHash } from '../utils/password.js';
 
 /**
  * Spec 005 (research R2): o token da primeira etapa do 2FA é assinado com uma chave DERIVADA do JWT_SECRET.
@@ -21,10 +22,10 @@ function preAuthKey(): Buffer {
 }
 
 /**
- * Spec 005 (research R8): hash fixo de custo 12 (igual ao dos usuários), comparado quando o e-mail não existe,
+ * Spec 005 (research R8): hash fixo com o custo único das senhas (BCRYPT_ROUNDS), comparado quando o e-mail não existe,
  * para que e-mail inexistente e senha errada gastem o mesmo tempo.
  */
-const HASH_SEM_USUARIO = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 12)
+const HASH_SEM_USUARIO = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), BCRYPT_ROUNDS)
 
 /** Spec 005 (research R10): o token de recuperação é guardado como SHA-256; o e-mail leva o original. */
 function hashDoTokenDeRecuperacao(token: string): string {
@@ -60,6 +61,11 @@ export class AuthService {
         if (!passwordMatch) throw new InvalideCredentialsError();
         // Spec 005: inativo recebe a mesma resposta de senha errada (depois do bcrypt, mesmo tempo)
         if (user.status !== 'ativo') throw new InvalideCredentialsError();
+
+        // Hash antigo de outro custo: refeito com o custo único, para todo login gastar o mesmo tempo
+        if (precisaRefazerHash(user.profile_password)) {
+            await Profile.unscoped().update({ profile_password: await hashPassword(data.profile_password) }, { where: { id: user.id } });
+        }
 
         if (user.two_factor_enabled) {
             const preAuthToken = jwt.sign({ id: user.id, typ: PRE_AUTH_TYP }, preAuthKey(), { expiresIn: '5m' });
@@ -300,8 +306,7 @@ export class AuthService {
         if (!user) throw new Error('Token inválido ou expirado.');
 
         // 2. Gera o Hash da nova senha com bcryptjs
-        const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(newPassword, salt);
+        const hashedPassword = await hashPassword(newPassword);
 
         // 3. Atualiza a senha, limpa o token e encerra as sessões renováveis (spec 005, R9)
         await user.update({
@@ -325,8 +330,7 @@ export class AuthService {
         if (!isPasswordValid) throw new Error('A senha atual está incorreta.');
 
         // 3. Gera o hash da nova senha
-        const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(newPassword, salt);
+        const hashedPassword = await hashPassword(newPassword);
 
         // 4. Atualiza no banco
         await user.update({
@@ -350,8 +354,7 @@ export class AuthService {
         if (!isPasswordValid) throw new UnauthorizedError('A senha atual está incorreta.');
 
         // 3. Gera o hash da NOVA senha
-        const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(newPassword, salt);
+        const hashedPassword = await hashPassword(newPassword);
 
         // 4. Dispara a atualização dupla lá no nosso Repository!
         await UserRepository.updatePasswordAndFirstAccess(userId, hashedPassword);

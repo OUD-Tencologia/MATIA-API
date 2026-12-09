@@ -2,7 +2,7 @@ import { UserRepository } from '../repositories/UserRepository.js';
 import type { CreateUserDTO, UpdateUserDTO, UserResponseDTO } from '../dtos/UserDTO.js';
 import { UserNotFoundError, DuplicateEmailError, ForbiddenError } from '../errors/errors.js';
 import Profile from '../models/profile.js';
-import bcrypt from 'bcryptjs'
+import { hashPassword } from '../utils/password.js'
 import { MinioService } from './Minioservice.js';
 import { Logger } from '../utils/logger.js';
 
@@ -86,8 +86,7 @@ export class ProfileService {
         const emailExiste = await UserRepository.findByEmail(data.email);
         if (emailExiste) throw new DuplicateEmailError(data.email);
 
-        const salt = await bcrypt.genSalt(12);
-        const hashedPassword = await bcrypt.hash(data.profile_password!, salt);
+        const hashedPassword = await hashPassword(data.profile_password!);
 
         const novoUsuario = await UserRepository.create({
             ...data,
@@ -105,8 +104,7 @@ export class ProfileService {
         data = semContadores(data);
         exigirPodeAtribuirPapel(role, data.role);
         if (data.profile_password) {
-            const salt = await bcrypt.genSalt(12);
-            data.profile_password = await bcrypt.hash(data.profile_password, salt);
+            data.profile_password = await hashPassword(data.profile_password);
         }
 
         // Spec 005: inativar encerra a sessão renovável (o acesso em curso expira em até 15 min)

@@ -11,7 +11,7 @@ import { CreateUserDTO } from "../dtos/UserDTO.js";
 import Company from "../models/company.js";
 import { UserRepository } from "../repositories/UserRepository.js";
 import sequelize from "../db.js";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "../utils/password.js";
 import {ValidationError} from "sequelize";
 
 /** Quem pede a empresa (do token). */
@@ -66,8 +66,7 @@ export class CompanyService {
             if (!adminData.profile_password) {
                 throw new Error('A senha do administrador é obrigatória.');
             }
-            const salt = await bcrypt.genSalt(12);
-            const hashedPassword = await bcrypt.hash(adminData.profile_password, salt);
+            const hashedPassword = await hashPassword(adminData.profile_password);
 
             const adminPayload: CreateUserDTO = {
                 ...adminData,
