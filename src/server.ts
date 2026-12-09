@@ -4,14 +4,12 @@ import { corsOptions } from './config/cors.js'
 import { registerApiRoutes } from './routes/index.js'
 import { trustProxyFromEnv } from './config/proxy.js'
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import swagger from '@fastify/swagger'
 import fastifyEnv from '@fastify/env'
 import cookie from '@fastify/cookie';
 import { rateLimitPlugin } from './plugins/ratelimit.js'
 import multipart from '@fastify/multipart'
 
 import authenticate from './plugins/authPlugin.js'
-import swaggerUi from '@fastify/swagger-ui'
 import type { FastifyInstance } from 'fastify'
 import Fastify from 'fastify'
 import { config } from 'dotenv'
@@ -28,6 +26,7 @@ import {
   setupGlobalErrorHandlers,
 } from './middleware/errorHandler.js'
 import { helmetPlugin } from './plugins/helmet.js'
+import { registerApiDocs, registerApiDocsUi } from './plugins/apiDocs.js'
 import { cachePlugin } from './plugins/cachePlugin.js'
 import { setupAssociations } from "./models/setupAssociations.js";
 
@@ -151,43 +150,13 @@ fastify.decorate('requireSuperAdmin', async function (request, reply) {
 // --- CONFIGURAÇÃO DE CORS (AJUSTADA PARA VPS) ---
 await fastify.register(cors, corsOptions(process.env['CORS_ORIGINS'], fastify.log))
 
-// --- SWAGGER/OPENAPI ---
-const isProduction = process.env.NODE_ENV === 'production';
-
-await fastify.register(swagger, {
-  openapi: {
-    info: {
-      title: 'Matia Legal AI API',
-      description: 'API do MATIA (chat jurídico com IA). As rotas que chamam o motor de IA (POST /matia/ask, /documents/ask e /documents/upload) exigem o cabeçalho Idempotency-Key: a mesma chave identifica a mesma operação em qualquer reenvio.',
-      version: '1.0.0',
-    },
-    servers: [
-      {
-        url: isProduction ? `${(process.env.FRONTEND_URL || 'http://192.168.17.16').replace(/\/$/, '')}/api` : 'http://localhost:3002',
-        description: isProduction ? 'Servidor de Produção (VPS)' : 'Ambiente Local',
-      }
-    ],
-
-    components: {
-      securitySchemes: {
-        bearerAuth: {
-          type: 'http',
-          scheme: 'bearer',
-          bearerFormat: 'JWT',
-        },
-      },
-    },
-    // Opcional: Aplica segurança globalmente na doc
-    security: [{ bearerAuth: [] }],
-  }, // Fecha openapi
-}); // Fecha o register
+// --- SWAGGER/OPENAPI (spec 005: UI e JSON só com API_DOCS_ENABLED=true) ---
+await registerApiDocs(fastify)
 
 // --- REGISTRO DE ROTAS (lista única em routes/index.ts) ---
 await registerApiRoutes(fastify)
 
-await fastify.register(swaggerUi, {
-  routePrefix: '/docs',
-})
+await registerApiDocsUi(fastify, process.env['API_DOCS_ENABLED'] === 'true')
 
 // --- INICIALIZAÇÃO DO SERVIDOR ---
 const start = async () => {

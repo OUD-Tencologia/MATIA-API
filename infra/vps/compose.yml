@@ -83,9 +83,11 @@ services:
     # pull_policy: never impede o compose de tentar baixá-la de novo.
     image: minio/minio
     pull_policy: never
+    # Spec 005: só no próprio servidor. Downloads dos usuários passam pelo nginx (/matia-documentos/, porta 443);
+    # o console abre por túnel: ssh -L 9001:127.0.0.1:9001 matia@192.168.17.16 → http://localhost:9001
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}

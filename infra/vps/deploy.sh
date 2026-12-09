@@ -37,7 +37,7 @@ restaurar_infra() {
   [[ $INFRA_MUDOU -eq 1 ]] || return 0
   log "Restaurando compose.yml e nginx.conf anteriores"
   cp "$BACKUP"/* "$STACK"/
-  (cd "$STACK" && docker compose up -d --force-recreate nginx) || true
+  (cd "$STACK" && docker compose up -d --no-build minio && docker compose up -d --force-recreate nginx) || true
 }
 if [[ "$SERVICO" == server ]]; then
   for f in compose.yml nginx.conf; do
@@ -92,7 +92,12 @@ if [[ "$SERVICO" == server ]]; then
 fi
 
 docker compose up -d "$SERVICO"
-[[ $INFRA_MUDOU -eq 1 ]] && { log "Recriando nginx (configuração nova)"; docker compose up -d --force-recreate nginx; }
+if [[ $INFRA_MUDOU -eq 1 ]]; then
+  # Spec 005: o compose também define o MinIO (portas); "up -d" só recria se a configuração mudou
+  log "Aplicando compose ao MinIO e recriando nginx (configuração nova)"
+  docker compose up -d --no-build minio
+  docker compose up -d --force-recreate nginx
+fi
 
 # ── 5. Health check (pelo nginx, como o usuário acessa) ─
 saudavel() {
