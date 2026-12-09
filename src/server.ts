@@ -113,6 +113,8 @@ await fastify.register(fastifyEnv, {
       CORS_ORIGINS: { type: 'string', default: '' },
       // Spec 004: proxies confiáveis para o IP real do cliente (nº de saltos ou IPs/CIDR; vazio = nenhum)
       TRUST_PROXY: { type: 'string', default: '' },
+      // Spec 005: documentação interativa (/docs e /docs/json); desligada se não for "true" (produção)
+      API_DOCS_ENABLED: { type: 'boolean', default: false },
     },
   },
   dotenv: true,

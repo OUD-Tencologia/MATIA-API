@@ -2,6 +2,13 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { CompanyService } from '../services/CompanyService.js';
 import type {CreateCompanyDTO, UpdateCompanyDTO} from '../dtos/CompanyDTO.js';
 import type { CreateUserDTO } from '../dtos/UserDTO.js';
+import type { UsuarioDaEmpresa } from '../services/CompanyService.js';
+
+/** Quem pede, sempre pelo token (constituição, Princípio III). */
+function usuarioDoToken(request: FastifyRequest): UsuarioDaEmpresa {
+  const { id, role, empresa_id } = request.user as { id: string; role: string; empresa_id?: string | null };
+  return { id, role, empresa_id: empresa_id ?? null };
+}
 
 export class CompanyController {
 
@@ -25,9 +32,9 @@ export class CompanyController {
   }
 
 
-   // 🔍 LISTAR TODAS
+   // 🔍 LISTAR (spec 005: escopo pelo papel do token)
   static async listar(request: FastifyRequest, reply: FastifyReply) {
-    const empresas = await CompanyService.listarTodas();
+    const empresas = await CompanyService.listarParaUsuario(usuarioDoToken(request));
     return reply.send({ success: true, data: empresas });
   }
 
@@ -35,7 +42,7 @@ export class CompanyController {
    // 🔍 BUSCAR POR ID
   static async buscar(request: FastifyRequest, reply: FastifyReply) {
     const { id } = request.params as { id: string };
-    const empresa = await CompanyService.buscarPorId(id);
+    const empresa = await CompanyService.buscarParaUsuario(id, usuarioDoToken(request));
     return reply.send({ success: true, data: empresa });
   }
 

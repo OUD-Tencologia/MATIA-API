@@ -1,23 +1,29 @@
 import type { FastifyInstance } from 'fastify'
 import { CompanyController } from '../controllers/companyController.js'
+import { authorize } from '../middleware/authorize.js'
 import {
     createCompanySchema,
     updateCompanySchema,
     companyParamsSchema,
 } from '../schemas/companySchema.js'
 
+/**
+ * Spec 005 (contracts/api.md A.1): criar, editar e excluir só SUPER-ADMIN; listar e ver com login, e o
+ * service limita à própria empresa para ADMIN e USER. A autenticação roda em `onRequest`, antes da
+ * validação do corpo: sem login a resposta é 401, nunca 400.
+ */
 const companyRoutes = async (fastify: FastifyInstance) => {
+    const apenasSuperAdmin = authorize('SUPER-ADMIN')
 
     fastify.post(
         '/',
         {
             schema: {
                 tags: ['Company'],
-                summary: 'Cria uma nova empresa e seu primeiro Administrador',
+                summary: 'Cria uma nova empresa e seu primeiro Administrador (só SUPER-ADMIN)',
                 body: createCompanySchema.body,
             },
-            // Protegido: Apenas usuários logados (Superadmins) podem criar empresas
-          //  preHandler: [fastify.authenticate],
+            onRequest: [apenasSuperAdmin],
         },
         CompanyController.registrar
     )
@@ -28,9 +34,10 @@ const companyRoutes = async (fastify: FastifyInstance) => {
             schema: {
                 tags: ['Company'],
                 summary: 'Busca uma empresa pelo ID',
+                description: 'SUPER-ADMIN: qualquer empresa. ADMIN: só a própria (dados completos). USER: só a própria, com `id` e `name`. Outra empresa → 404.',
                 params: companyParamsSchema.params,
             },
-            preHandler: [fastify.authenticate],
+            onRequest: [fastify.authenticate],
         },
         CompanyController.buscar
     )
@@ -40,9 +47,10 @@ const companyRoutes = async (fastify: FastifyInstance) => {
         {
             schema: {
                 tags: ['Company'],
-                summary: 'Lista todas as empresas',
+                summary: 'Lista as empresas visíveis para quem pede',
+                description: 'SUPER-ADMIN: todas. ADMIN: só a própria (dados completos). USER: só a própria, com `id` e `name`. Sem empresa: lista vazia.',
             },
-            preHandler: [fastify.authenticate],
+            onRequest: [fastify.authenticate],
         },
         CompanyController.listar
     )
@@ -52,11 +60,11 @@ const companyRoutes = async (fastify: FastifyInstance) => {
         {
             schema: {
                 tags: ['Company'],
-                summary: 'Atualiza uma empresa existente',
+                summary: 'Atualiza uma empresa existente (só SUPER-ADMIN)',
                 params: companyParamsSchema.params,
                 body: updateCompanySchema.body,
             },
-            preHandler: [fastify.authenticate],
+            onRequest: [apenasSuperAdmin],
         },
         CompanyController.atualizar
     )
@@ -66,10 +74,10 @@ const companyRoutes = async (fastify: FastifyInstance) => {
         {
             schema: {
                 tags: ['Company'],
-                summary: 'Deleta uma empresa pelo ID (Com Cascade para usuários)',
+                summary: 'Deleta uma empresa pelo ID, com cascata para os usuários (só SUPER-ADMIN)',
                 params: companyParamsSchema.params,
             },
-            preHandler: [fastify.authenticate],
+            onRequest: [apenasSuperAdmin],
         },
         CompanyController.excluir
     )

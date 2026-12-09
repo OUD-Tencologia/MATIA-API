@@ -1,7 +1,7 @@
 import { CompanyRepository } from "../repositories/CompanyRepository.js";
 // 🌟 Importe os seus erros específicos
 import {
-    UserNotFoundError,
+    NotFoundError,
     ConflictError,
     InternalServerError,
     DuplicateEmailError // Use este para e-mail duplicado!
@@ -13,6 +13,16 @@ import { UserRepository } from "../repositories/UserRepository.js";
 import sequelize from "../db.js";
 import bcrypt from "bcryptjs";
 import {ValidationError} from "sequelize";
+
+/** Quem pede a empresa (do token). */
+export interface UsuarioDaEmpresa {
+    id: string;
+    role: string;
+    empresa_id: string | null;
+}
+
+/** O que o USER vê da própria empresa (spec 005, data-model.md §Empresa). */
+export type EmpresaResumida = Pick<CompanyResponseDTO, 'id' | 'name'>;
 
 export class CompanyService {
 
@@ -95,6 +105,31 @@ export class CompanyService {
         }
     }
 
+    /**
+     * Spec 005 (A.1): SUPER-ADMIN vê todas; ADMIN só a própria, completa; USER só a própria, com id e name.
+     * Sem empresa no token: lista vazia.
+     */
+    static async listarParaUsuario(usuario: UsuarioDaEmpresa): Promise<Array<CompanyResponseDTO | EmpresaResumida>> {
+        if (usuario.role === 'SUPER-ADMIN') return this.listarTodas();
+        if (!usuario.empresa_id) return [];
+        const empresa = await CompanyRepository.findById(usuario.empresa_id);
+        return empresa ? [this.paraPapel(empresa, usuario.role)] : [];
+    }
+
+    /** Spec 005 (A.1): outra empresa responde igual a empresa inexistente (404), sem revelar que existe. */
+    static async buscarParaUsuario(id: string, usuario: UsuarioDaEmpresa): Promise<CompanyResponseDTO | EmpresaResumida> {
+        if (usuario.role === 'SUPER-ADMIN') return this.buscarPorId(id);
+        if (!usuario.empresa_id || usuario.empresa_id !== id) throw new NotFoundError('Empresa');
+        const empresa = await CompanyRepository.findById(id);
+        if (!empresa) throw new NotFoundError('Empresa');
+        return this.paraPapel(empresa, usuario.role);
+    }
+
+    private static paraPapel(empresa: Company, role: string): CompanyResponseDTO | EmpresaResumida {
+        const completa = this.mapToResponseDTO(empresa);
+        return role === 'ADMIN' ? completa : { id: completa.id, name: completa.name };
+    }
+
     static async listarTodas(): Promise<CompanyResponseDTO[]> {
         const empresas = await CompanyRepository.findAll();
         return empresas.map(empresa => this.mapToResponseDTO(empresa));
@@ -102,19 +137,18 @@ export class CompanyService {
 
     static async buscarPorId(id: string): Promise<CompanyResponseDTO> {
         const empresa = await CompanyRepository.findById(id);
-        // 🌟 Usando seu UserNotFoundError (que recebe o identificador)
-        if (!empresa) throw new UserNotFoundError(id);
+        if (!empresa) throw new NotFoundError('Empresa');
         return this.mapToResponseDTO(empresa);
     }
 
     static async atualizar(id: string, data: UpdateCompanyDTO): Promise<CompanyResponseDTO> {
         const atualizada = await CompanyRepository.update(id, data);
-        if (!atualizada) throw new UserNotFoundError(id);
+        if (!atualizada) throw new NotFoundError('Empresa');
         return this.mapToResponseDTO(atualizada);
     }
 
     static async excluir(id: string): Promise<void> {
         const rowsDeleted = await CompanyRepository.delete(id);
-        if (rowsDeleted === 0) throw new UserNotFoundError(id);
+        if (rowsDeleted === 0) throw new NotFoundError('Empresa');
     }
 }

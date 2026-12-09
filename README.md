@@ -304,6 +304,10 @@ CORS_ORIGINS=http://localhost:4200
 # ou lista de IPs/CIDR. Vazio = não confia (desenvolvimento sem proxy)
 TRUST_PROXY=
 
+# Documentação interativa da API em /docs e /docs/json: true só em desenvolvimento.
+# Ausente ou false (produção) = as duas rotas respondem 404
+API_DOCS_ENABLED=true
+
 # MinIO (arquivos de templates, assinaturas e documentos gerados)
 MINIO_ENDPOINT=localhost
 MINIO_PORT=9000
