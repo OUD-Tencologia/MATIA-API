@@ -140,13 +140,31 @@ Funcionalidades da spec `001-docx-template-signature` (detalhes em `specs/001-do
 
 | Recurso | Descrição | Status |
 |---------|-----------|--------|
-| **Helmet** | Headers HTTP de segurança (CSP, XSS, etc.) | ✅ Ativo |
+| **Helmet** | Headers HTTP de segurança em toda a API (CSP, HSTS, X-Frame-Options, nosniff) | ✅ Ativo |
 | **Rate Limiting** | 100 req/min global, 5 req/15min no login | ✅ Ativo |
 | **CORS** | Origens vindas de `CORS_ORIGINS` | ✅ Ativo |
 | **JWT** | Autenticação stateless com tokens | ✅ Ativo |
 | **Bcrypt** | Hash de senhas com salt | ✅ Ativo |
 | **Validação CPF** | Validação de documentos brasileiros | ✅ Ativo |
 | **Error Handler** | Tratamento centralizado de erros | ✅ Ativo |
+
+### Endurecimento (spec 005)
+
+- **Empresas**: criar, editar e excluir só SUPER-ADMIN; ADMIN e USER veem só a própria empresa (USER, só
+  `id` e `name`).
+- **Tokens**: o token intermediário do 2FA (`typ: 'pre-auth'`, assinado com chave derivada do
+  `JWT_SECRET`) não vale como token de acesso, e vice-versa. Sem `JWT_SECRET`/`JWT_REFRESH_SECRET` a API não
+  sobe (sem valor padrão).
+- **Usuário inativo**: não faz login, não renova a sessão e perde o acesso em até 15 minutos (fim do token
+  de acesso); ao inativar, a sessão renovável é apagada.
+- **Login**: e-mail inexistente, senha errada e usuário inativo têm a mesma resposta (`ERR_2001`) e o mesmo
+  custo de bcrypt.
+- **Senha**: trocar a senha (`/change-password`, `/first-access`) devolve token e cookie novos e encerra as
+  outras sessões; redefinir pelo link encerra todas. O token de recuperação fica guardado como SHA-256.
+- **Documentação**: `/docs` e `/docs/json` só existem com `API_DOCS_ENABLED=true` (desligado em produção).
+- **MinIO**: na VPS, as portas 9000/9001 escutam só em `127.0.0.1`. Os downloads dos usuários passam pelo
+  nginx (`/matia-documentos/`, porta 443). Para abrir o console, use um túnel SSH:
+  `ssh -L 9001:127.0.0.1:9001 matia@192.168.17.16` e acesse `http://localhost:9001`.
 
 ### Configuração de CORS
 
@@ -602,7 +620,9 @@ curl -X POST http://localhost:3002/api/profile/profile \
 
 ## 📖 Documentação Swagger
 
-A documentação interativa da API está disponível em:
+A documentação interativa da API fica em `/docs` (JSON em `/docs/json`) **só quando
+`API_DOCS_ENABLED=true`** (o `.env.example` já vem assim para desenvolvimento). Ausente ou `false`, como em
+produção, as duas rotas respondem 404.
 
 ```
 http://localhost:3002/docs

@@ -12,6 +12,8 @@ const loginRoutes = async (fastify: FastifyInstance) => {
             schema: {
                 tags: ['Auth'],
                 summary: 'Realiza login e retorna token JWT (ou preAuthToken se 2FA estiver ativo)',
+                description:
+                    'E-mail inexistente, senha errada ou usuário inativo: 401 idêntico nos três casos (ERR_2001, "Email ou senha incorretos"). O preAuthToken só serve em /login-2fa (spec 005).',
                 body: loginSchema.body,
             },
             config: {
@@ -214,6 +216,17 @@ const loginRoutes = async (fastify: FastifyInstance) => {
                         currentPassword: { type: 'string' },
                         newPassword: { type: 'string', minLength: 6 }
                     }
+                },
+                response: {
+                    200: {
+                        type: 'object',
+                        description: 'Senha alterada. Traz o token de acesso da sessão nova e grava o cookie refreshToken novo; as outras sessões deixam de renovar (spec 005).',
+                        properties: {
+                            success: { type: 'boolean' },
+                            message: { type: 'string' },
+                            token: { type: 'string' }
+                        }
+                    }
                 }
             },
             onRequest: [fastify.authenticate]
@@ -232,6 +245,17 @@ const loginRoutes = async (fastify: FastifyInstance) => {
                     properties: {
                         currentPassword: { type: 'string' },
                         newPassword: { type: 'string', minLength: 6 }
+                    }
+                },
+                response: {
+                    200: {
+                        type: 'object',
+                        description: 'Senha alterada. Traz o token de acesso da sessão nova e grava o cookie refreshToken novo; as outras sessões deixam de renovar (spec 005).',
+                        properties: {
+                            success: { type: 'boolean' },
+                            message: { type: 'string' },
+                            token: { type: 'string' }
+                        }
                     }
                 }
             },
