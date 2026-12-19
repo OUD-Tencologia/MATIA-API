@@ -33,6 +33,14 @@ export const LEGAL_DOC_TYPE_LABELS: Record<LegalDocType, string> = {
   outro: 'Documento',
 }
 
+/**
+ * Spec 007: tipos de documento gerado que não são peças (não entram na detecção nem nos textos
+ * prontos). Aceitos no registro e no filtro de "Meus Documentos".
+ */
+export const NON_PIECE_DOC_TYPES = ['degravacao'] as const
+export type NonPieceDocType = (typeof NON_PIECE_DOC_TYPES)[number]
+export const NON_PIECE_DOC_TYPE_LABELS: Record<NonPieceDocType, string> = { degravacao: 'Degravação' }
+
 /** Ordem importa: o mais específico primeiro ("petição inicial" antes de "petição"). */
 const REGRAS: Array<[LegalDocType, RegExp]> = [
   ['peticao_inicial', /\b(peticao inicial|exordial|peca inaugural)\b/],
@@ -103,5 +111,10 @@ export class LegalDocTypeDetector {
 
   static isValid(valor: unknown): valor is LegalDocType {
     return typeof valor === 'string' && (LEGAL_DOC_TYPES as readonly string[]).includes(valor)
+  }
+
+  /** Tipo aceito em generated_documents: peça ou degravação (spec 007). */
+  static isGeneratedDocType(valor: unknown): valor is LegalDocType | NonPieceDocType {
+    return this.isValid(valor) || (typeof valor === 'string' && (NON_PIECE_DOC_TYPES as readonly string[]).includes(valor))
   }
 }

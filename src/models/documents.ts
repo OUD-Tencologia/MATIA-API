@@ -14,12 +14,14 @@ export interface DocumentsAttributes {
     progress: number | null
     uploaded_at: Date
     processed_at: Date | null
+    /** Spec 007: transcrição indexada de um áudio de prova (null = documento enviado) */
+    audio_evidence_id: string | null
 }
 
 export interface DocumentsCreationAttributes
     extends Optional<
         DocumentsAttributes,
-        'status' | 'progress' | 'id' | 'processed_at' | 'uploaded_at' | 'rag_document_id'
+        'status' | 'progress' | 'id' | 'processed_at' | 'uploaded_at' | 'rag_document_id' | 'audio_evidence_id'
     > {}
 
 class Documents
@@ -37,6 +39,7 @@ class Documents
     public progress!: number | null
     public uploaded_at!: Date
     public processed_at!: Date | null
+    public audio_evidence_id!: string | null
 }
 
 Documents.init(
@@ -94,6 +97,12 @@ Documents.init(
         processed_at: {
             type: DataTypes.DATE,
             allowNull: true,
+        },
+        audio_evidence_id: {
+            type: DataTypes.UUID,
+            allowNull: true,
+            references: { model: 'audio_evidences', key: 'id' },
+            onDelete: 'CASCADE',
         },
     },
     {

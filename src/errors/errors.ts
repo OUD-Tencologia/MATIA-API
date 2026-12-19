@@ -416,3 +416,89 @@ export class AiConfigMissingError extends AppError {
     super(503, ErrorCodes.AI_CONFIG_MISSING, 'Nenhuma configuração de Inteligência Artificial ativa foi encontrada. Peça ao administrador para revisar a Configuração de LLMs.')
   }
 }
+
+
+// ─────────────────────────────────────────────
+// Spec 007 — áudio como prova (contracts/api.md)
+// ─────────────────────────────────────────────
+
+/** O usuário ainda não aceitou a versão vigente do termo de uso de áudio (FR-001a). 428 */
+export class AudioTermsRequiredError extends AppError {
+  constructor(currentVersion: string) {
+    super(
+      428,
+      ErrorCodes.TERMS_REQUIRED,
+      'Antes de enviar o primeiro áudio, leia e aceite o termo de uso de gravações.',
+      { current_version: currentVersion }
+    )
+  }
+}
+
+/** Aceite enviado para uma versão do termo que não é a vigente. 409 */
+export class AudioTermsVersionMismatchError extends AppError {
+  constructor(currentVersion: string) {
+    super(409, ErrorCodes.TERMS_VERSION_MISMATCH, 'O termo foi atualizado. Leia a versão atual e aceite de novo.', {
+      current_version: currentVersion,
+    })
+  }
+}
+
+/** Áudio acima da duração máxima (FR-002). 422 */
+export class AudioTooLongError extends AppError {
+  constructor(maxSeconds: number) {
+    const horas = Math.round((maxSeconds / 3600) * 10) / 10
+    super(422, ErrorCodes.AUDIO_TOO_LONG, `O áudio passa do limite de ${horas} hora(s). Divida a gravação em partes menores.`, {
+      max_seconds: maxSeconds,
+    })
+  }
+}
+
+/** O mesmo arquivo já foi enviado nesta conversa (FR-006). 409 */
+export class AudioDuplicateError extends AppError {
+  constructor(existingAudioId: string, originalName: string) {
+    super(409, ErrorCodes.AUDIO_DUPLICATE, `Este áudio já foi enviado nesta conversa ("${originalName}").`, {
+      existing_audio_id: existingAudioId,
+    })
+  }
+}
+
+/** Ainda não há transcrição para ler ou revisar. 409 */
+export class AudioNotTranscribedError extends AppError {
+  constructor(message = 'A transcrição deste áudio ainda não está pronta.') {
+    super(409, ErrorCodes.AUDIO_NOT_TRANSCRIBED, message)
+  }
+}
+
+/** A ação usa a versão revisada: é preciso concluir a revisão antes (FR-017). 409 */
+export class AudioReviewRequiredError extends AppError {
+  constructor(message = 'Conclua a revisão da transcrição antes de continuar.') {
+    super(409, ErrorCodes.REVIEW_REQUIRED, message)
+  }
+}
+
+/** A revisão foi alterada em outra janela desde a leitura. 409 */
+export class AudioRevisionConflictError extends AppError {
+  constructor(currentRevision: number) {
+    super(409, ErrorCodes.REVISION_CONFLICT, 'A transcrição foi alterada em outra janela. Recarregue para ver a versão atual.', {
+      current_revision: currentRevision,
+    })
+  }
+}
+
+/** Reprocessar um áudio já revisado precisa de confirmação (FR-019). 409 */
+export class AudioConfirmReplaceRevisedError extends AppError {
+  constructor() {
+    super(
+      409,
+      ErrorCodes.CONFIRM_REPLACE_REVISED,
+      'Este áudio já foi revisado. Confirme se a nova transcrição automática deve substituir a sua revisão.'
+    )
+  }
+}
+
+/** O status atual do áudio não permite a ação. 409 */
+export class AudioInvalidStateError extends AppError {
+  constructor(message: string) {
+    super(409, ErrorCodes.AUDIO_INVALID_STATE, message)
+  }
+}

@@ -1,3 +1,4 @@
+import { AudioEvidenceService } from './audio/AudioEvidenceService.js';
 import { UserRepository } from '../repositories/UserRepository.js';
 import type { CreateUserDTO, UpdateUserDTO, UserResponseDTO } from '../dtos/UserDTO.js';
 import { UserNotFoundError, DuplicateEmailError, ForbiddenError } from '../errors/errors.js';
@@ -138,6 +139,9 @@ export class ProfileService {
         ];
         let removidos = 0;
         for (const prefixo of prefixos) removidos += await MinioService.deletePrefix(prefixo);
+
+        // Spec 007: áudios de prova — tira as transcrições do RAG e apaga versões, análises e jobs
+        await AudioEvidenceService.removeAllForOwner(id);
 
         // Registros: templates, assinatura, textos prontos e documentos saem em cascata (R14)
         const rows = await UserRepository.delete(id, role, empresaId);

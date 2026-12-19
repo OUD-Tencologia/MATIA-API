@@ -102,6 +102,14 @@ export class MinioService {
         await minioClient.putObject(BUCKET, objectName, buffer, buffer.length, { 'Content-Type': mimeType })
     }
 
+    /**
+     * Spec 007: grava um stream de tamanho desconhecido (áudio de até 200 MB) sem juntar em memória.
+     * Quem chama calcula o hash e o tamanho no caminho do stream.
+     */
+    static async uploadStream(objectName: string, stream: NodeJS.ReadableStream, mimeType: string): Promise<void> {
+        await minioClient.putObject(BUCKET, objectName, stream as any, undefined, { 'Content-Type': mimeType })
+    }
+
     /** Lê um objeto pela rede interna (para servir pela própria API). */
     static async lerObjeto(objectName: string) {
         const stat = await minioClient.statObject(BUCKET, objectName)

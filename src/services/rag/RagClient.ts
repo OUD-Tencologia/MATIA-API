@@ -110,4 +110,28 @@ export const RagClient = {
         const { idempotencyKey: _semChave, ...semChave } = ctx
         return postar('/documents/upload', form, { ...form.getHeaders(), ...cabecalhos(semChave) }, ragTimeouts().documentMs)
     },
+
+    /**
+     * DELETE /documents/{id} — remove um documento indexado (spec 007: transcrição reindexada ou
+     * áudio excluído). É uma operação administrativa no RAG: exige MATIA_RAG_DOCUMENT_ADMIN_KEY.
+     * Sem a chave, nada é chamado ('skipped'). Documento que o RAG já não tem (404) conta como removido.
+     */
+    async documentsDelete(ragDocumentId: string, ctx: RagCallContext, reason: string): Promise<'deleted' | 'skipped'> {
+        const chaveAdmin = process.env['MATIA_RAG_DOCUMENT_ADMIN_KEY']
+        if (!chaveAdmin) return 'skipped'
+        const { idempotencyKey: _semChave, ...semChave } = ctx
+        try {
+            await axios.delete(`${ragBaseUrl()}/documents/${encodeURIComponent(ragDocumentId)}`, {
+                headers: { ...cabecalhos(semChave), 'X-MATIA-Document-Admin-Key': chaveAdmin },
+                params: { company_id: ragTenant(ctx.companyId), actor_user_id: ctx.userId, reason },
+                timeout: ragTimeouts().askMs,
+                proxy: false,
+                ...agentes,
+            })
+            return 'deleted'
+        } catch (err) {
+            if ((err as { response?: { status?: number } })?.response?.status === 404) return 'deleted'
+            throw classifyRagError(err)
+        }
+    },
 }

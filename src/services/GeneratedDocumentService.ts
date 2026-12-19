@@ -93,6 +93,17 @@ export interface GenerateResult {
 }
 
 /** Tipo de peça da mensagem: o salvo no metadata ou detectado no texto (mensagens antigas). */
+/**
+ * Spec 007 (US6, T068): resposta que cita áudio de prova → uma linha "Documento anexo" por áudio
+ * citado, no fim da peça. As citações vêm do verificador (metadata.audio_citations).
+ */
+export function anexosDeAudio(m: { metadata?: any }): string {
+  const citacoes = Array.isArray(m.metadata?.audio_citations) ? (m.metadata.audio_citations as Array<{ audio_id?: string; original_name?: string }>) : []
+  const nomes = [...new Map(citacoes.filter((c) => c.audio_id).map((c) => [c.audio_id, c.original_name || 'sem nome'])).values()]
+  if (!nomes.length) return ''
+  return '\n\n' + nomes.map((n) => `Documento anexo: Degravação do áudio "${n}".`).join('\n\n')
+}
+
 function tipoDaMensagem(m: any): LegalDocType | null {
   const salvo = m.metadata?.legal_doc_type
   if (LegalDocTypeDetector.isValid(salvo)) return salvo
@@ -217,11 +228,41 @@ export class GeneratedDocumentService {
       titulo = TitleSuggester.suggest({ legalDocType: tipo, answer: conteudo, question: pergunta })
     }
 
+    const r = await this.assembleAndStore(userId, {
+      conversationId: input.conversation_id,
+      sourceMessageId: selecionada.id,
+      templateId: input.template_id,
+      includeSignature: input.include_signature,
+      title: titulo,
+      markdown: conteudo + anexosDeAudio(selecionada),
+      legalDocType: tipo,
+    })
+    return { document: r.document, download_url: r.download_url }
+  }
+
+  /**
+   * Núcleo da geração (spec 001; reaproveitado pela degravação da spec 007): template + assinatura +
+   * `assembleDocument` + MinIO + registro. Falha depois do upload remove o arquivo.
+   * `used_default_layout` = sem template do usuário (usou o Modelo MATIA).
+   */
+  static async assembleAndStore(
+    userId: string,
+    p: {
+      conversationId: string
+      sourceMessageId: string | null
+      templateId: string | null | undefined
+      includeSignature: boolean | undefined
+      title: string
+      markdown: string
+      legalDocType: string | null
+      audioEvidenceId?: string | null
+    }
+  ): Promise<GenerateResult & { used_default_layout: boolean; included_signature: boolean }> {
     const [template, assinatura] = await Promise.all([
-      this.resolverTemplate(userId, input.template_id),
+      this.resolverTemplate(userId, p.templateId),
       SignatureRepository.findByOwner(userId),
     ])
-    const usarAssinatura = !!assinatura && input.include_signature !== false
+    const usarAssinatura = !!assinatura && p.includeSignature !== false
     const a = assinatura?.get({ plain: true }) as any
     const imagem = usarAssinatura && assinatura ? await SignatureService.loadImage(assinatura) : null
 
@@ -229,8 +270,8 @@ export class GeneratedDocumentService {
     try {
       buffer = await assembleDocument({
         template: template.buffer,
-        title: titulo,
-        markdown: conteudo,
+        title: p.title,
+        markdown: p.markdown,
         closing: {
           city: a?.city ?? null,
           closingText: usarAssinatura ? (a?.closing_text ?? null) : null,
@@ -258,16 +299,17 @@ export class GeneratedDocumentService {
       doc = await GeneratedDocumentRepository.create({
         id,
         owner_id: userId,
-        conversation_id: input.conversation_id,
-        source_message_id: selecionada.id,
+        conversation_id: p.conversationId,
+        source_message_id: p.sourceMessageId,
         template_id: template.id,
         template_name_snapshot: template.nome,
-        title: titulo,
-        filename: TitleSuggester.filename(titulo),
-        legal_doc_type: tipo,
+        title: p.title,
+        filename: TitleSuggester.filename(p.title),
+        legal_doc_type: p.legalDocType,
         included_signature: usarAssinatura,
         storage_key: storageKey,
         file_size: buffer.length,
+        audio_evidence_id: p.audioEvidenceId ?? null,
       })
     } catch (err) {
       // Sem registro, o arquivo fica órfão: remove (falha na geração não cria registro)
@@ -278,13 +320,13 @@ export class GeneratedDocumentService {
     log.info('[GeneratedDocumentService] Documento gerado', {
       userId,
       documentId: id,
-      conversationId: input.conversation_id,
+      conversationId: p.conversationId,
       templateId: template.id,
       size: buffer.length,
     })
     const dto = this.toDTO(doc)
     const { url } = await MinioService.getPresignedUrl(storageKey, 900, dto.filename)
-    return { document: dto, download_url: url }
+    return { document: dto, download_url: url, used_default_layout: template.id === null, included_signature: usarAssinatura }
   }
 
   static async getDownloadUrl(userId: string, documentId: string): Promise<{ url: string; expires_at: string }> {
@@ -301,7 +343,7 @@ export class GeneratedDocumentService {
     const to = dataDoFiltro(query.to, 'to', true)
     if (from && to && from >= to) throw new ValidationError('O período informado é inválido.', { field: 'from' })
     const legalDocType = query.legal_doc_type || undefined
-    if (legalDocType && !LegalDocTypeDetector.isValid(legalDocType)) {
+    if (legalDocType && !LegalDocTypeDetector.isGeneratedDocType(legalDocType)) {
       throw new ValidationError('Tipo de peça inválido.', { field: 'legal_doc_type' })
     }
     const { rows, count } = await GeneratedDocumentRepository.list(userId, { q: query.q, legalDocType, from, to, page, limit })

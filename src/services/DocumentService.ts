@@ -1,3 +1,5 @@
+import { AudioEvidenceService } from './audio/AudioEvidenceService.js'
+import { AUDIO_CITATION_INSTRUCTION, verifyAudioCitations } from './audio/AudioCitationVerifier.js'
 import type { Transaction } from 'sequelize'
 import { createHash } from 'node:crypto'
 import { CompanyAccessGuard } from './CompanyAccessGuard.js'
@@ -145,6 +147,9 @@ export class DocumentService {
             throw new BusinessRuleError('Nenhum documento encontrado nesta conversa para responder a pergunta.')
         }
 
+        // Spec 007 (US6): áudios revisados da conversa → instrução de citação e conferência das citações
+        const audios = await AudioEvidenceService.citationAudiosForConversation(dto.conversation_id, userId)
+
         const isPdf = PdfService.isPdfRequest(dto.question)
         const pedido = { conversation_id: dto.conversation_id, response_style: dto.response_style ?? null }
         const fingerprint = requestFingerprint('document_ask', { question: dto.question, ...pedido })
@@ -160,7 +165,8 @@ export class DocumentService {
             fingerprint,
             clientRequest: pedido,
             buildBody: async (config) => ({
-                question: dto.question,
+                // A instrução vai só ao RAG: a pergunta gravada e o fingerprint continuam os do usuário
+                question: audios.length ? `${dto.question}\n\n${AUDIO_CITATION_INSTRUCTION}` : dto.question,
                 document_ids: documentos.map((d) => d.ragDocumentId),
                 include_sources: true,
                 top_k: 6,
@@ -176,7 +182,11 @@ export class DocumentService {
 
         const { op, data, body } = resultado
         try {
-            const resposta = String(data['answer'] ?? '')
+            const verificada = verifyAudioCitations(String(data['answer'] ?? ''), audios)
+            const resposta = verificada.text
+            const citacoesDeAudio = audios.length
+                ? { audio_citations: verificada.citations, audio_citation_warnings: verificada.warnings }
+                : {}
 
             let pdfUrl: string | null = null
             let pdfObject: string | null = null
@@ -207,6 +217,7 @@ export class DocumentService {
                     pdf_object: pdfObject,
                     interaction_id: billing.interactionId,
                     ...validacao,
+                    ...citacoesDeAudio,
                 },
             }, billing)
 
@@ -225,6 +236,7 @@ export class DocumentService {
                 usage: billing.usage,
                 cost: publicCost(billing),
                 ...validacao,
+                ...citacoesDeAudio,
             }
         } catch (err) {
             return failAfterCall(op, err)
@@ -271,6 +283,7 @@ async function montarReplayDocumental(op: RagOperation, conversationId: string):
         confidence: meta['confidence'] ?? null,
         validation_status: meta['validation_status'] ?? null,
         risk_level: meta['risk_level'] ?? null,
+        ...(meta['audio_citations'] ? { audio_citations: meta['audio_citations'], audio_citation_warnings: meta['audio_citation_warnings'] ?? [] } : {}),
     }
 }
 

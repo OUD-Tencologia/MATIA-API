@@ -1,3 +1,4 @@
+import { AudioEvidenceService } from './audio/AudioEvidenceService.js'
 import { ConversationRepository } from '../repositories/ConversationRepository.js'
 import { MinioService } from './Minioservice.js'
 import { GeneratedDocumentService } from './GeneratedDocumentService.js'
@@ -58,6 +59,8 @@ export class ConversationService {
         const conversa = await Conversation.findByPk(id)
         if (!conversa) throw new DocumentNotFoundError()
         await GeneratedDocumentService.removeAllForConversation(id)
+        // Spec 007 (R12): áudios da conversa — RAG, MinIO, versões, análises e jobs (fica o evento de auditoria)
+        await AudioEvidenceService.removeAllForConversation(id, conversa.get('user_id') as string)
         // As FKs têm CASCADE no Postgres; aqui garante também onde não há (SQLite dos testes)
         await Messages.destroy({ where: { conversations_id: id } })
         await conversa.destroy()
@@ -123,7 +126,10 @@ export class ConversationService {
                 })
             )
 
-            return { ...result, messages }
+            // Spec 007: chips dos áudios enviados nesta conversa
+            const audio_evidences = await AudioEvidenceService.listForConversation(conversationId, userId)
+
+            return { ...result, messages, audio_evidences }
         } catch (error: any) {
             if (error instanceof DocumentNotFoundError) throw error
             log.error('[ConversationService] Erro ao buscar mensagens', error as Error, { userId })

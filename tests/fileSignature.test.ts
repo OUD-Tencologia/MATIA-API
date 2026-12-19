@@ -25,3 +25,39 @@ describe('detectFileType', () => {
         expect(normalizeMime(undefined)).toBe('')
     })
 })
+
+// ─── Spec 007: áudio pelo conteúdo (research R4) ───
+import { declaredAudioMatches, detectAudioType } from '../src/utils/fileSignature.js'
+
+describe('detectAudioType (spec 007)', () => {
+  const b = (...partes: Array<string | number[]>) =>
+    Buffer.concat(partes.map((p) => (typeof p === 'string' ? Buffer.from(p, 'latin1') : Buffer.from(p))))
+
+  it('reconhece OGG/Opus, MP3 (ID3 e frame), M4A, WAV e WEBM', () => {
+    expect(detectAudioType(b('OggS', [0, 2, 0, 0]))).toBe('ogg')
+    expect(detectAudioType(b('ID3', [4, 0, 0, 0]))).toBe('mp3')
+    expect(detectAudioType(b([0xff, 0xfb, 0x90, 0x44]))).toBe('mp3')
+    expect(detectAudioType(b([0, 0, 0, 0x20], 'ftypM4A ', [0, 0, 0, 0]))).toBe('m4a')
+    expect(detectAudioType(b([0, 0, 0, 0x18], 'ftypisom', [0, 0, 0, 0]))).toBe('m4a')
+    expect(detectAudioType(b('RIFF', [0x24, 0, 0, 0], 'WAVEfmt '))).toBe('wav')
+    expect(detectAudioType(b([0x1a, 0x45, 0xdf, 0xa3, 0x9f]))).toBe('webm')
+  })
+
+  it('recusa PDF renomeado para .mp3, texto, ZIP e arquivo curto', () => {
+    expect(detectAudioType(b('%PDF-1.7\n'))).toBeNull()
+    expect(detectAudioType(b('Olá, isto é texto'))).toBeNull()
+    expect(detectAudioType(b([0x50, 0x4b, 0x03, 0x04]))).toBeNull()
+    expect(detectAudioType(b('Og'))).toBeNull()
+    expect(detectAudioType(b('RIFF', [0, 0, 0, 0], 'AVI '))).toBeNull()
+  })
+
+  it('confere o MIME declarado com o conteúdo (octet-stream e vazio aceitos)', () => {
+    expect(declaredAudioMatches('ogg', 'audio/ogg; codecs=opus')).toBe(true)
+    expect(declaredAudioMatches('ogg', 'application/octet-stream')).toBe(true)
+    expect(declaredAudioMatches('ogg', undefined)).toBe(true)
+    expect(declaredAudioMatches('mp3', 'audio/mpeg')).toBe(true)
+    expect(declaredAudioMatches('m4a', 'audio/x-m4a')).toBe(true)
+    expect(declaredAudioMatches('mp3', 'application/pdf')).toBe(false)
+    expect(declaredAudioMatches('wav', 'audio/webm')).toBe(false)
+  })
+})

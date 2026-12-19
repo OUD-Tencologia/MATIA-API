@@ -12,10 +12,11 @@ export const TAMANHO_MAX_AUDIO = 10 * 1024 * 1024
 const GEMINI_MODEL = process.env['TRANSCRIBE_GEMINI_MODEL'] || 'gemini-2.5-flash'
 const OPENAI_MODEL = process.env['TRANSCRIBE_OPENAI_MODEL'] || 'whisper-1'
 
-type Provedor = { tipo: 'gemini' | 'openai'; apiKey: string }
-type Falha = 'key' | 'quota' | 'unavailable'
+/** Provedor de transcrição com a chave (reaproveitado pela spec 007; a chave nunca sai do servidor). */
+export type Provedor = { tipo: 'gemini' | 'openai'; apiKey: string }
+export type Falha = 'key' | 'quota' | 'unavailable'
 
-const NOMES: Record<Provedor['tipo'], string> = { gemini: 'Gemini', openai: 'OpenAI' }
+export const NOMES_PROVEDORES: Record<Provedor['tipo'], string> = { gemini: 'Gemini', openai: 'OpenAI' }
 
 /**
  * Tipo de falha do provedor, pela resposta de erro do SDK:
@@ -38,7 +39,7 @@ export function semChaves(texto: string): string {
 }
 
 /** Mensagem para o usuário conforme a falha mais relevante (cota > chave > fora do ar). */
-function mensagemDaFalha(falha: Falha, provedores: string): string {
+export function mensagemDaFalha(falha: Falha, provedores: string): string {
   if (falha === 'quota') {
     return `O limite de uso do serviço de transcrição (${provedores}) acabou. Digite a pergunta ou tente mais tarde; o administrador pode ampliar o plano do provedor.`
   }
@@ -110,7 +111,7 @@ export class TranscriptionService {
         }
 
         const principal: Falha = falhas.some((f) => f.falha === 'quota') ? 'quota' : falhas.some((f) => f.falha === 'key') ? 'key' : 'unavailable'
-        const nomes = [...new Set(falhas.filter((f) => f.falha === principal).map((f) => NOMES[f.tipo]))].join(' e ')
+        const nomes = [...new Set(falhas.filter((f) => f.falha === principal).map((f) => NOMES_PROVEDORES[f.tipo]))].join(' e ')
         throw new TranscriptionUnavailableError(principal, mensagemDaFalha(principal, nomes))
     }
 

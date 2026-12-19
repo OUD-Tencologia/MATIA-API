@@ -13,6 +13,7 @@ import generatedDocumentRoutes from './generatedDocumentRoutes.js'
 import documentTemplateRoutes from './documentTemplateRoutes.js'
 import signatureRoutes from './signatureRoutes.js'
 import textSnippetRoutes from './textSnippetRoutes.js'
+import audioEvidenceRoutes from './audioEvidenceRoutes.js'
 
 /**
  * Lista única das rotas da API (spec 004). O server.ts e os testes de rotas removidas usam esta função,
@@ -33,4 +34,5 @@ export async function registerApiRoutes(fastify: FastifyInstance): Promise<void>
   await fastify.register(documentTemplateRoutes, { prefix: '/api/document-templates' })
   await fastify.register(signatureRoutes, { prefix: '/api/signature' })
   await fastify.register(textSnippetRoutes, { prefix: '/api/text-snippets' })
+  await fastify.register(audioEvidenceRoutes, { prefix: '/api/audio-evidence' })
 }

@@ -16,13 +16,15 @@ export interface GeneratedDocumentAttributes {
   included_signature: boolean
   storage_key: string
   file_size: number
+  /** Spec 007: degravação exportada deste áudio (null = peça comum ou áudio excluído) */
+  audio_evidence_id: string | null
   created_at: Date
   updated_at: Date
 }
 
 export type GeneratedDocumentCreationAttributes = Optional<
   GeneratedDocumentAttributes,
-  'id' | 'source_message_id' | 'template_id' | 'legal_doc_type' | 'created_at' | 'updated_at'
+  'id' | 'source_message_id' | 'template_id' | 'legal_doc_type' | 'audio_evidence_id' | 'created_at' | 'updated_at'
 >
 
 class GeneratedDocument
@@ -41,6 +43,7 @@ class GeneratedDocument
   declare included_signature: boolean
   declare storage_key: string
   declare file_size: number
+  declare audio_evidence_id: string | null
   declare created_at: Date
   declare updated_at: Date
 }
@@ -74,6 +77,12 @@ GeneratedDocument.init(
     included_signature: { type: DataTypes.BOOLEAN, allowNull: false },
     storage_key: { type: DataTypes.STRING(500), allowNull: false },
     file_size: { type: DataTypes.INTEGER, allowNull: false },
+    audio_evidence_id: {
+      type: DataTypes.UUID,
+      allowNull: true,
+      references: { model: 'audio_evidences', key: 'id' },
+      onDelete: 'SET NULL',
+    },
     created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updated_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   },

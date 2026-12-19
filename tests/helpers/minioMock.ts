@@ -21,6 +21,20 @@ export const MinioServiceMock = {
   uploadObjeto: vi.fn(async (objectName: string, buffer: Buffer, contentType: string) => {
     minioStore.set(objectName, { buffer: Buffer.from(buffer), contentType })
   }),
+  uploadStream: vi.fn(async (objectName: string, stream: NodeJS.ReadableStream, contentType: string) => {
+    const partes: Buffer[] = []
+    for await (const p of stream as AsyncIterable<Buffer | string>) partes.push(Buffer.isBuffer(p) ? p : Buffer.from(p))
+    minioStore.set(objectName, { buffer: Buffer.concat(partes), contentType })
+  }),
+  lerObjeto: vi.fn(async (objectName: string) => {
+    const item = minioStore.get(objectName)
+    if (!item) throw Object.assign(new Error(`NoSuchKey: ${objectName}`), { code: 'NoSuchKey' })
+    // PassThrough (stream de bytes, como o do MinIO): Readable.from em modo objeto quebra o music-metadata
+    const { PassThrough } = await import('node:stream')
+    const stream = new PassThrough()
+    stream.end(Buffer.from(item.buffer))
+    return { stream, contentType: item.contentType, size: item.buffer.length }
+  }),
   lerBuffer: vi.fn(async (objectName: string) => {
     const item = minioStore.get(objectName)
     if (!item) throw Object.assign(new Error(`NoSuchKey: ${objectName}`), { code: 'NoSuchKey' })

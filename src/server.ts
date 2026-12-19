@@ -1,6 +1,9 @@
 import './init.js';
 import cors from '@fastify/cors'
 import { corsOptions } from './config/cors.js'
+import { audioWorkerEnabled } from './config/audio.js'
+import { AudioWorker } from './services/audio/AudioWorker.js'
+import { registerAudioJobHandlers } from './services/audio/registerAudioJobHandlers.js'
 import { registerApiRoutes } from './routes/index.js'
 import { trustProxyFromEnv } from './config/proxy.js'
 import type { FastifyRequest, FastifyReply } from 'fastify';
@@ -114,6 +117,15 @@ await fastify.register(fastifyEnv, {
       TRUST_PROXY: { type: 'string', default: '' },
       // Spec 005: documentação interativa (/docs e /docs/json); desligada se não for "true" (produção)
       API_DOCS_ENABLED: { type: 'boolean', default: false },
+      // Spec 007: áudio como prova (limites, termo e worker da fila de transcrição)
+      AUDIO_MAX_BYTES: { type: 'number', default: 200000000 },
+      AUDIO_MAX_DURATION_SECONDS: { type: 'number', default: 7200 },
+      AUDIO_TERMS_VERSION: { type: 'string', default: '2026-12-19' },
+      AUDIO_WORKER_ENABLED: { type: 'boolean', default: true },
+      AUDIO_WORKER_CONCURRENCY: { type: 'number', default: 2 },
+      AUDIO_WINDOW_SECONDS: { type: 'number', default: 900 },
+      // Chave administrativa de documentos do RAG (DELETE /documents/{id}); sem ela a remoção no RAG é pulada
+      MATIA_RAG_DOCUMENT_ADMIN_KEY: { type: 'string' },
     },
   },
   dotenv: true,
@@ -156,6 +168,9 @@ await registerApiDocs(fastify)
 // --- REGISTRO DE ROTAS (lista única em routes/index.ts) ---
 await registerApiRoutes(fastify)
 
+// Spec 007: ao fechar o servidor, o worker de áudio espera os jobs em andamento (no-op se não iniciou)
+fastify.addHook('onClose', async () => AudioWorker.stop())
+
 await registerApiDocsUi(fastify, process.env['API_DOCS_ENABLED'] === 'true')
 
 // --- INICIALIZAÇÃO DO SERVIDOR ---
@@ -174,6 +189,12 @@ const start = async () => {
 
     fastify.log.info(`Servidor rodando em: ${process.env.FRONTEND_URL || 'http://localhost:3002'}`)
     fastify.log.info(`Documentação: ${process.env.FRONTEND_URL || 'http://localhost:3002'}/docs`)
+
+    // Spec 007: worker da fila de áudio (transcrição, reindexação e análise) dentro do processo
+    if (audioWorkerEnabled()) {
+      registerAudioJobHandlers()
+      await AudioWorker.start()
+    }
   } catch (err) {
     fastify.log.error(err)
     process.exit(1)

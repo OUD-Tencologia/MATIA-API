@@ -41,6 +41,7 @@
     "jsonwebtoken": "^9.0.3",
     "marked": "^18.4.0",
     "minio": "^8.0.7",
+    "music-metadata": "^11.16.1",
     "nodemailer": "^8.0.7",
     "openai": "^4.28.0",
     "otpauth": "^9.5.0",

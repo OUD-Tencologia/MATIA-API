@@ -25,6 +25,10 @@ export interface UploadDocumentResponseDTO {
     operation: OperationDTO;
     usage: Record<string, unknown> | null;
     cost: CostDTO | null;
+    /** Spec 007 (US6): citações de áudio de prova conferidas contra a transcrição revisada */
+    audio_citations?: Array<{ audio_id: string; original_name: string; label: string; text: string; corrected: boolean }>;
+    /** Spec 007: minutagens citadas que não existem na transcrição (retiradas da resposta) */
+    audio_citation_warnings?: string[];
 }
 
 // Resposta do ask sobre documento (spec 003, contracts A.3)
